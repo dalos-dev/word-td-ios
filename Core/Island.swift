@@ -66,7 +66,8 @@ struct Island {
 /// answers what comparing the characters answered.
 func asciiCode(_ ch: Character) -> UInt8 {
     let u = ch.utf8
-    return u.count == 1 ? u.first! : 0
+    if u.count == 1, let byte = u.first { return byte }      // one byte, so there is a first
+    return 0
 }
 
 private func smooth(_ t: Double) -> Double { return t * t * (3 - 2 * t) }
