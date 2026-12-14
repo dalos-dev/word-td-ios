@@ -12,7 +12,7 @@ All metrics are printed by one command, one line each, `name value # direction; 
 
     tools/metrics.sh                  # about 20 s; deterministic (ran twice, outputs compared with cmp: identical)
     tools/metrics.py --list NAME      # the file:line items behind a metric
-    tools/coverage.sh                 # identity-check coverage, about 10 minutes; `report` / `detail` reprint the last run
+    tools/coverage.sh                 # identity-check coverage, about 40 minutes since Q0; `report` / `detail` reprint the last run
     tools/verify_unused.py            # proof for the dead-code candidates, about 9 minutes
     tools/metrics.py --token-hash     # per-file hash of the code tokens: proves an edit touched only comments or indentation
 
@@ -159,6 +159,87 @@ target) produced `build/UnsaidShore.ipa` with no `COMPILE FAILED`.
 
 ## 3. Identity-check coverage: what `tools/golden.sh` does not prove
 
+### After package Q0 (measured 2026-12-14; the sections below it are the "before" record)
+
+Command: `tools/coverage.sh` (38 min 26 s; the instrumented `-Onone` binary printed `IDENTICAL: 26 of 26 hashes match`).
+
+| Core, 5510 regions | before Q0 | after Q0 |
+|---|---|---|
+| run under a command whose whole output is hashed | 4181 (75.88%) | 5085 (92.29%) |
+| run only where the output is barely observed | 667 (unit checks or fuzz) | 39 (unit checks only) |
+| never run | 662 | 386 |
+| named functions never run | 16 | 8 |
+| manifest lines | 17 | 26 (the first 17 byte-identical: `tools/golden.sh check17`) |
+
+"Hashed" changed meaning in one respect: before Q0 the fuzz printed one summary line, so it counted as barely observed;
+since Q0 `fuzz 20000 frames` folds every frame it builds (every field of every drawing command, the pixels of every
+picture drawn, the backdrop colour, the `dirty` and `interacting` flags), every haptic cue and every save into a hash
+(26,703 frames, 10,122 saves, 4,650 cues; pictures missing 0, pictures changed under an unchanged version 0), so it
+counts as hashed. The hash is 64-bit multiply-and-shift mixing: it detects change, it is not cryptographic.
+
+What was added (`Linux/harness.swift`, `tools/golden.sh`; one dispatch line in `Linux/main.swift`; nothing in Core or iOS):
+
+- `fuzz-frames`: the hash above. Same process as `fuzz-20000`, whose own line is unchanged.
+- `tour-aces-*`, `tour-lantern-*` (files, count, stdout): two more scripted games through the real App, by taps and
+  drags only, no state set directly. Each charts its island (tier 1 and tier 2) and visits 58 and 53 named stops: the
+  curio draft (open, three others, decide later, keep), plain, gift, kin and no-attack modifiers by tap and by drag,
+  a full landmark refusing one, five refused moves, undo, shuffle (plain and with letters held), swap (plain and
+  holding a letter), Rack +2, Harvest +1 (aces only, like the draft: lantern never gathers enough), Letter up, Aim,
+  tile descriptions, the menu and its switches, pause, relaunch from the save at the start of day 3 and in the middle
+  of day 5 with Continue, winning, staying on until lost, the logbook with a charted word, a starting landmark, the
+  Keeper with Learn, the Archipelago, relaunch at the logbook, a second island from an offer card with the free
+  landmark set by taps, lost, Try again, the free landmark set by drag, leaving. Every frame is in the frame hash
+  printed at the end of the log; 118 and 115 files (key frames, pictures, the save) are hashed as well.
+- `stress`, `analyze`: deterministic (two runs each, identical after `strip_times`; then recorded and checked twice).
+- Determinism of the whole: `tools/golden.sh record`, then `check` twice: `IDENTICAL: 26 of 26 hashes match` both
+  times (1 min 49 s and 3 min 1 s; the difference is other threads compiling), and a third time under `-Onone`.
+
+Does a change reach a hash? Eleven one-line mutants of Core, each in a scratch copy, built `-O` and run through
+`BIN=<mutant> tools/golden.sh` (measured; "old" = how many of the original 17 lines differed):
+
+| Mutant | old 17 | lines that differ now |
+|---|---|---|
+| `Game.tell` plain attack bonus `ceilDiv(P, 2)` to `ceilDiv(P, 3)` | 0 | both tours |
+| `Game.tell` plain attack floor `max(2, ...)` to `max(3, ...)` | 0 | **none** (no telling with word power under 5 occurs) |
+| draft title text | 0 | tour-aces (lantern never opens the draft) |
+| undo toast text | 0 | fuzz-frames, both tours |
+| `shuffleRack` index `rng.int(i + 1)` to `rng.int(i)` | 1 (fuzz-20000) | fuzz-20000, fuzz-frames, both tours |
+| `stayOn` no longer sets `endless` | 0 | the run aborts in a tour, so `check` cannot print IDENTICAL |
+| `restore` drops `kills` | 1 (unit-tests) | unit-tests, both tours |
+| resume toast text | 0 | both tours |
+| swap haptic cue 2 to 1 | 0 | fuzz-frames, both tour logs |
+| `buyHarvest` bonus +1 to +2 | 1 (unit-tests) | unit-tests, tour-aces |
+| `giftFor` `needsAttack` test inverted | 0 | both tours |
+
+Eight of the eleven were invisible to the 17-line check. One still is: a reminder that IDENTICAL proves "no change on
+the inputs the check plays", nothing more.
+
+Core functions still never executed, and why:
+
+```
+Core/Canvas.swift:97  Canvas.ring          no callers: both targets compile without it (scratch copy). Dead code.
+Core/Island.swift:10  Cell.key             no callers: both targets compile without it (same scratch copy). Dead code.
+Core/Game.swift:304  Game.firstLoadAt      dead code (section 4)
+Core/MapArt.swift:26  land in renderIsland dead code (section 4)
+Core/StoneArt.swift:16  box in renderStone dead code (section 4)
+Core/UI.swift:302  App.endRun              dead code (section 4)
+Core/Island.swift:86  fallbackIsland       not reachable by input: `stress` builds the island of each of the 78,893 words
+                                           the chart screen accepts and prints `fallbacks 0` (now a manifest line)
+Core/Signature.swift:118  Synergy.text     live, not reached: it is drawn for a landmark that holds a combo, or a combo
+                                           already found, and neither tour forms one. The one live function left.
+```
+
+Largest remaining partial gaps (from the same run): `App.stuckReason` 16 of 33 regions (states the fuzz never gets
+stuck in), `Game.nightTick` 12 of 225, `App.commit` 11 of 40, `Relic.name` / `Relic.text` 9 of 20 each (9 of the 18
+curios are never offered), `Stone.stats` 8 of 52, `Game.undoPlace` 7 of 14 (the `firstLoad` branch, which nothing
+fills). `Synergy.name` runs only in the unit checks (24 regions of the 39).
+
+Found on the way, not fixed (Core is outside Q0): on island `salt` a night with one landmark that cannot attack was
+still running after 400,000 beats on a restored copy, and endless night 13 of `build/core_test tour /tmp/x salt` was
+still running after 6000 frames at 4x through the real App. Inferred: such a night never ends. Details in docs/NOTES.md.
+
+### Before Q0: method and result
+
 Method: `tools/coverage.sh` builds Core + Linux with `-profile-generate -profile-coverage-mapping`, runs the real
 `tools/golden.sh check` through that binary, and reads the result with `llvm-profdata` / `llvm-cov export`.
 Coverage shows that code **ran**, not that its effect reached a hash. So the run is split in two: the commands whose
@@ -269,7 +350,7 @@ tripped a unit assertion. **This is the main coverage hole.**
   `balance` did not finish in 110 s and was not examined further. `bots` only prints that it is retired.
 - The check is a hash: a difference says which of 17 lines changed, not where.
 
-### Checks that would close the gaps (proposed, none written yet)
+### Checks that would close the gaps (the first three rows were written by Q0; the rest are still proposals)
 
 | Gap | Check | Cost |
 |---|---|---|
@@ -280,8 +361,9 @@ tripped a unit assertion. **This is the main coverage hole.**
 | any | For comment-only or indentation-only edits: `tools/metrics.py --token-hash` before and after must print the same hash for the file. | none |
 | renames | A rename is provable exhaustively without the game: the token stream after the rename must equal the token stream before with the rename map applied; report tokens compared and tokens differing. (Small script on top of the tokeniser in `tools/metrics.py`; not written yet.) | small |
 
-Until gap C is closed, any change to `Game.tell`, `swapRack`, `shuffleRack`, `undoPlace`, `restore`, `tapMap`,
-`dropTile`, `describe` or the relic draft is **not** proved by `IDENTICAL`.
+Before Q0, any change to `Game.tell`, `swapRack`, `shuffleRack`, `undoPlace`, `restore`, `tapMap`, `dropTile`,
+`describe` or the relic draft was **not** proved by `IDENTICAL`. Since Q0 they run under hashed commands; what is
+still not seen is listed at the top of this section.
 
 ## 4. Findings, ranked
 
@@ -390,9 +472,12 @@ Order: Q0, then Q1, Q2, Q3, Q5, Q6 in parallel, then Q4, then Q7, then Q8.
 - The unused-code detectors work on names. Items marked inferred above have not been deleted and compiled.
 - `fixed-parameters` matches arguments by label; `polygon(outline:)`, `blob(ox:)`, `rangeDisc(bad:)`, `playExpert(perDay:)` were not checked by hand.
 - "IDENTICAL after deleting all 21 candidates" is as strong as the identity check, which section 3 shows is incomplete. For these deletions that is enough only because each one also compiles alone: nothing refers to the deleted thing. The one exception in kind is `renderIsland(night:)`, where code was removed from a branch; its condition is a parameter that no caller sets (two call sites, `MapArt.swift:142`, `UI.swift:751`).
-- The split of coverage into hashed and weakly observed relies on `tools/golden.sh` starting its 11 processes in a fixed order (checked against the profile timestamps of the run recorded here).
+- (Before Q0) the split of coverage into hashed and weakly observed relied on process order. Since Q0 `tools/golden.sh` names each command's profile.
+- Q0: the eleven mutants were run from an uncommitted script (`/tmp/q0mut/run.sh`: copy Core and Linux, one literal replacement, build, `BIN=... tools/golden.sh`, diff against the manifest); the replacements are the ones named in section 3.
+- Q0: that a night on `salt` never ends is inferred from 400,000 beats, not proved; its cause was not looked for.
+- Q0: the frame hash samples picture pixels when a (name, version) pair is first drawn and on every 256th frame; a picture changed under an unchanged version between samples would be missed (none was seen: `stale 0` in all three runs).
 - Coverage was measured on the `-Onone` build. It prints the same 17 hashes as the `-O` build, so the same paths ran as far as the check can tell; inlining differences are not otherwise examined.
-- The stress and analyze coverage figure (4848 to 4876) comes from one hand-run merge of two extra profiles, not from a committed script.
+- (Before Q0) the stress and analyze coverage figure (4848 to 4876) came from one hand-run merge of two extra profiles. Since Q0 both are manifest lines and inside `tools/coverage.sh`.
 - `balance` was not characterised (did not finish in 110 s).
 - Nothing about `iOS/main.swift` behaviour is measured; only that it compiles.
 - Whether a given comment is stale is a judgement; only the count of comment lines with retired words is measured.
