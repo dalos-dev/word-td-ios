@@ -1885,10 +1885,12 @@ final class App {
     /// First island only: one prompt at a time, at the step the player is on.
     private func drawCoach(_ g: Game) {
         guard let c = coachLine(g), let r = coachRect(g) else { return }
-        rect(r.0, r.1, r.2, r.3, Ink.amber, 0.97, r: 12)
-        rect(r.0 + 3, r.1 + 3, 44, 18, Ink.dark, 1, r: 9)
-        text("\(c.0) of 3", r.0 + 3, r.1 + 3, 44, 18, size: 10, weight: 800, color: Ink.amber, align: 1)
-        text(c.1, r.0 + 54, r.1, r.2 - 62, 24, size: 11, weight: 800, color: Ink.dark)
+        // a note on chart paper, like every other tag on the map; brass is kept for the one main action
+        rect(r.0 + 1, r.1 + 2, r.2, r.3, 0x000000, 0.25, r: 4)
+        rect(r.0, r.1, r.2, r.3, Ink.paper, 0.98, r: 4); rect(r.0, r.1 + r.3 - 2, r.2, 2, Ink.paperD, 1, r: 1)
+        rect(r.0 + 3, r.1 + 3, 44, 18, Ink.dark, 1, r: 3)
+        text("\(c.0) of 3", r.0 + 3, r.1 + 3, 44, 18, size: 10, weight: 800, color: Ink.cream, align: 1)
+        text(c.1, r.0 + 54, r.1, r.2 - 62, 24, size: 11, weight: 800, color: Ink.ink)
     }
 
     /// The night's result, in the strip under the map so the island stays in view while you read it.
