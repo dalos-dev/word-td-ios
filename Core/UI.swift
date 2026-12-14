@@ -256,7 +256,7 @@ final class App {
     private var R: Double { return SCREEN_W - max(UI.s3, safeR + 6) }
     /// The desk under the map is two rows. On the right, a block as wide as the five spending keys; on the left, the
     /// spelling block: the word being spelled over the rack it is spelled from.
-    private var blockW: Double { return 5 * 56 + 4 * UI.s1 }
+    private var blockW: Double { return 5 * 58 + 4 * UI.s1 }
     private var blockX: Double { return R - blockW }               // left edge of the button block
     private var leftW: Double { return blockX - UI.s2 - L }        // width of the spelling block
     private var row1: Double { return BAR_Y + UI.s1 }
@@ -1752,7 +1752,7 @@ final class App {
     /// price beside the swatch of what pays for it, the same swatch as on the island's slip.
     private func drawSpendRow(_ g: Game) {
         let day = g.phase == .day
-        let y = row1, bw = 56.0, h = UI.row1
+        let y = row1, bw = 58.0, h = UI.row1
         func kx(_ i: Int) -> Double { return blockX + Double(i) * (bw + UI.s1) }
         let ink = g.res["tar"]!, timber = g.res["salt"]!, shells = g.res["glass"]!
         let rackFull = g.rackSize >= Game.maxRack
@@ -2084,13 +2084,15 @@ final class App {
                 row(usable ? nil : Ink.red, fit("On \(t.word.uppercased())", Card.nameW, UI.small, bold: true), usable ? g.tellingEffect(w, on: t) : "cannot use that, so it gives \(g.tellingEffect(w, on: t)) instead")
             } else { row(nil, "", dragging ? "Let go on a landmark" : "Drag it onto a landmark") }
         }
+        // Where the card goes. The right has the map's full height; the left hangs under the island's slip. The card
+        // never covers the landmark it describes and never runs onto the desk: it takes the first place where it fits
+        // whole (right, right and wider, left, left and wider), and failing that the roomiest, where long rows give up lines.
         let subjectX = Double(MAP_X0 + column * TILE)
-        // the right has the most room, so the card goes there unless the landmark itself would be under it
-        let right = dragging ? dragX < SCREEN_W / 2 : column >= COLS || subjectX + Double(TILE) + 8 < R - c.w
-        c.y = right || dragging ? 6 : 52                              // on the left it hangs under the island's slip
-        var floor = BAR_Y - 6
-        if !right, let r = freePanelRect(g) { floor = min(floor, r.1 - 4) }
-        // the card never runs onto the desk: one that is too tall first grows wider, then long rows give up lines
+        func clear(_ right: Bool, _ w: Double) -> Bool {
+            if dragging { return right == (dragX < SCREEN_W / 2) }
+            if column >= COLS { return right }
+            return right ? subjectX + Double(TILE) + 8 < R - w : subjectX - 8 > L + w
+        }
         func wrapRows(_ cap: Int) {
             c.rows = raw.map { r in
                 let w = r.1.isEmpty ? c.w - 24 : c.w - 24 - Card.textX
@@ -2099,11 +2101,23 @@ final class App {
                 return (r.0, r.1, ls)
             }
         }
-        wrapRows(6)
-        if c.height > floor - c.y { c.w = 336; wrapRows(6) }
-        var cap = 6
-        while c.height > floor - c.y && cap > 1 { cap -= 1; wrapRows(cap) }
-        c.x = right ? R - c.w : L
+        var floor = BAR_Y - 6
+        func place(_ right: Bool, _ w: Double) {
+            c.w = w; c.x = right ? R - w : L
+            c.y = right || dragging ? 6 : 52
+            floor = BAR_Y - 6
+            if !right, let r = freePanelRect(g) { floor = min(floor, r.1 - 4) }
+            wrapRows(6)
+        }
+        let places: [(Bool, Double)] = [(true, 272), (true, 336), (false, 272), (false, 336)].filter { clear($0.0, $0.1) }
+        var placed = false
+        for p in places { place(p.0, p.1); if c.height <= floor - c.y { placed = true; break } }
+        if !placed {
+            let p = places.last(where: { $0.0 }) ?? places.last ?? (true, 272)
+            place(p.0, p.1)
+            var cap = 6
+            while c.height > floor - c.y && cap > 1 { cap -= 1; wrapRows(cap) }
+        }
         c.h = c.height
         return c
     }
