@@ -32,8 +32,20 @@ final class Stone {
     var tells: [String] = []
     var atkAdd = 0, hpAdd = 0, grow = 0, healAdd = 0
     /// Powers lent by modifiers whose meaning is a power: HEAL, BURN, SHARP.
-    var gifts: [Signature] = []
-    func has(_ g: Signature) -> Bool { return sig == g || gifts.contains(g) }
+    var gifts: [Signature] = [] { didSet { powerBits = Stone.bits(sig, gifts) } }
+    /// One bit for every power the stone has, its own and the lent ones, kept in step with `gifts`. `has` asks it.
+    fileprivate var powerBits: UInt32 = 0
+    private static func bits(_ sig: Signature?, _ gifts: [Signature]) -> UInt32 {
+        var b = sig?.bit ?? 0
+        for g in gifts { b |= g.bit }
+        return b
+    }
+    func has(_ g: Signature) -> Bool { return powerBits & g.bit != 0 }
+    /// The kind as its ASCII code, for the kinds the night asks about (0 for any other). Found by comparing characters,
+    /// so `kindCode == UInt8(ascii: "R")` is `kind == "R"` whatever the character.
+    fileprivate let kindCode: UInt8
+    /// What the kind gives, looked up once (`kinds` never changes).
+    private let info: KindInfo
     /// The combos this stone's powers make.
     var combos: [Synergy] { return Synergy.allCases.filter { has($0.pair.0) && has($0.pair.1) } }
     func syn(_ y: Synergy) -> Bool { return has(y.pair.0) && has(y.pair.1) }
@@ -75,13 +87,18 @@ final class Stone {
         self.word = word; self.c = c; self.r = r; self.kind = kind
         self.sig = powerOf(word)
         self.base = base ?? wordPower(word)
+        var code: UInt8 = 0
+        for u in "HBWNSKTRDX".utf8 where kind == Character(UnicodeScalar(u)) { code = u }
+        kindCode = code
+        info = kinds[kind] ?? kinds["X"]!
+        powerBits = Stone.bits(sig, [])
         stats()
         hp = maxhp
     }
     var power: Int { return base + (relics.contains(.signalFlags) ? (bonus * 3 + 1) / 2 : bonus) + grow }
     func stats() {
         let P = power
-        let k = kinds[kind] ?? kinds["X"]!
+        let k = info
         let oldMax = maxhp
         maxhp = pyRound(Double(12 + 4 * P) * k.health * (relics.contains(.ballast) ? 1.5 : 1) * (cursed ? 0.75 : 1)) + hpAdd
         atk = k.attack > 0 ? max(1, pyRound((1 + Double(P) * 0.5) * k.attack)) + atkAdd : 0
@@ -102,22 +119,67 @@ final class Stone {
 
 final class Gap {
     let id: Int
-    var p: Cell
-    var from: Cell          // where it stood last beat, for drawing the move
-    var hp: Int
     let maxhp: Int
     let atk: Int
     let every: Int
-    var stun = 0
-    var burn = 0, burnDmg = 0, slow = 0
-    var poison = 0, poisonDmg = 0, pushCD = 0, cursed = 0, stuns = 0
-    /// Stun it, unless it is a boss that has learned better.
-    func stunFor(_ n: Int) { if kind == 7 { return }; if kind == 3 { stuns += 1; if stuns > 2 { return } }; stun = n }
     let kind: Int           // 0 gap, 1 big, 2 quick
-    var dead = false
-    init(id: Int, p: Cell, hp: Int, atk: Int, every: Int, kind: Int) {
-        self.id = id; self.p = p; self.from = p; self.hp = hp; self.maxhp = hp; self.atk = atk; self.every = every; self.kind = kind
+    /// Everything about an erasure that changes while it lives, in one value. A beat takes it out, works on it and puts it
+    /// back: two guarded accesses to the object where field by field there were a dozen.
+    fileprivate struct State {
+        var p: Cell
+        var from: Cell
+        var hp: Int
+        var stun = 0
+        var burn = 0, burnDmg = 0, slow = 0
+        var poison = 0, poisonDmg = 0, pushCD = 0, cursed = 0, stuns = 0
+        var dead = false
+        /// Stun it, unless it is a boss that has learned better.
+        mutating func stunFor(_ n: Int, kind: Int) { if kind == 7 { return }; if kind == 3 { stuns += 1; if stuns > 2 { return } }; stun = n }
     }
+    fileprivate var state: State
+    var p: Cell { get { return state.p } set { state.p = newValue } }
+    /// Where it stood last beat, for drawing the move.
+    var from: Cell { get { return state.from } set { state.from = newValue } }
+    var hp: Int { get { return state.hp } set { state.hp = newValue } }
+    var stun: Int { get { return state.stun } set { state.stun = newValue } }
+    var burn: Int { get { return state.burn } set { state.burn = newValue } }
+    var burnDmg: Int { get { return state.burnDmg } set { state.burnDmg = newValue } }
+    var slow: Int { get { return state.slow } set { state.slow = newValue } }
+    var poison: Int { get { return state.poison } set { state.poison = newValue } }
+    var poisonDmg: Int { get { return state.poisonDmg } set { state.poisonDmg = newValue } }
+    var pushCD: Int { get { return state.pushCD } set { state.pushCD = newValue } }
+    var cursed: Int { get { return state.cursed } set { state.cursed = newValue } }
+    var stuns: Int { get { return state.stuns } set { state.stuns = newValue } }
+    var dead: Bool { get { return state.dead } set { state.dead = newValue } }
+    /// Stun it, unless it is a boss that has learned better.
+    func stunFor(_ n: Int) { state.stunFor(n, kind: kind) }
+    init(id: Int, p: Cell, hp: Int, atk: Int, every: Int, kind: Int) {
+        self.id = id; self.state = State(p: p, from: p, hp: hp); self.maxhp = hp; self.atk = atk; self.every = every; self.kind = kind
+    }
+}
+
+private extension Signature {
+    /// The power's own bit in `Stone.powerBits`.
+    @inline(__always) var bit: UInt32 {
+        switch self {
+        case .burn: return 1 << 0; case .poison: return 1 << 1; case .slow: return 1 << 2; case .toll: return 1 << 3
+        case .pierce: return 1 << 4; case .blast: return 1 << 5; case .chain: return 1 << 6; case .push: return 1 << 7
+        case .haste: return 1 << 8; case .far: return 1 << 9; case .volley: return 1 << 10; case .reap: return 1 << 11
+        case .rage: return 1 << 12; case .leech: return 1 << 13; case .armour: return 1 << 14; case .thorns: return 1 << 15
+        case .regen: return 1 << 16; case .lure: return 1 << 17; case .healer: return 1 << 18; case .feed: return 1 << 19
+        case .inspire: return 1 << 20; case .light: return 1 << 21; case .weaken: return 1 << 22; case .tool: return 1 << 23
+        case .wealth: return 1 << 24; case .grow: return 1 << 25; case .curse: return 1 << 26
+        }
+    }
+}
+
+/// The two bits of each combo the night asks about, read once from `Synergy.pair`.
+private struct ComboBits {
+    let blight = ComboBits.of(.blight), inferno = ComboBits.of(.inferno), miasma = ComboBits.of(.miasma), shockwave = ComboBits.of(.shockwave)
+    let plague = ComboBits.of(.plague), icicle = ComboBits.of(.icicle), steam = ComboBits.of(.steam), deepFreeze = ComboBits.of(.deepFreeze)
+    let conductor = ComboBits.of(.conductor), storm = ComboBits.of(.storm), frenzy = ComboBits.of(.frenzy), executioner = ComboBits.of(.executioner)
+    let knell = ComboBits.of(.knell)
+    static func of(_ y: Synergy) -> UInt32 { let p = y.pair; return p.0.bit | p.1.bit }
 }
 
 enum NightEvent {
@@ -140,14 +202,57 @@ struct DawnReport {
     var grew = 0
 }
 
+/// What one beat carries from step to step. A value handed on `inout`, so nothing in it is a class property; the game
+/// keeps it between beats, so its lists keep their room and a beat allocates nothing but the events it returns.
+private struct Beat {
+    var ev: [NightEvent] = []
+    // the curios the night asks about
+    var blotter = false, obscene = false, wreckersLuck = false, skewering = false, replenishing = false, sheathing = false
+    /// The erasures as last read: who they are and, for each of them, where it stands and whether it is rubbed out
+    /// (`at` and `gone` may be longer than `seen`; what lies beyond is left over). A landmark looking for a target reads
+    /// these and touches no erasure. `stale` once one has died, split or been pushed: `Game.look` reads again. While the
+    /// landmarks act erasures are only ever added at the end, so a place in `seen` stays the same erasure's.
+    var seen: [Gap] = []
+    var at: [Cell] = []
+    var gone: [Bool] = []
+    var stale = true
+    /// A rubbed-out erasure is still in `gaps`.
+    var sawDead = false
+    /// The erasures within one landmark's range (by their place in `seen`), with what orders them.
+    var inR: [(d: Int, hp: Int, i: Int)] = []
+    /// The landmarks that weaken blows struck near them.
+    var weak: [(stone: Stone, c: Int, r: Int, reach: Double)] = []
+
+    mutating func add(_ e: NightEvent) {
+        if ev.isEmpty { ev.reserveCapacity(16) }
+        ev.append(e)
+    }
+    @inline(__always) mutating func note(_ i: Int, _ p: Cell, _ dead: Bool) {
+        if i < at.count { at[i] = p; gone[i] = dead } else { at.append(p); gone.append(dead) }
+    }
+    /// Ready for the next beat: nothing is kept but room.
+    mutating func clear() {
+        ev = []; seen = []
+        if !weak.isEmpty { weak.removeAll(keepingCapacity: true) }
+        blotter = false; obscene = false; wreckersLuck = false; skewering = false; replenishing = false; sheathing = false
+        stale = true; sawDead = false
+    }
+}
+
 final class Game {
     let lex: Lexicon
     let word: String
     let tier: Int
-    var island: Island
+    /// The map. Its two flat lists of tiles are held here as well (the same lists, not copies), because a list of the
+    /// game's own is read without the island being taken out of the game each time.
+    var island: Island { didSet { tiles = island.tiles; codes = island.codes } }
+    private var tiles: [Character] = []
+    private var codes: [UInt8] = []
     var rng: RNG
     private(set) var stones: [Stone] = []
-    private var stoneAt: [Cell: Stone] = [:]
+    /// The landmark standing on each tile of the map, row after row. Landmarks stand only on the map: `place` and `move`
+    /// ask for an open tile and `restore` for one inside it.
+    private var stoneGrid = [Stone?](repeating: nil, count: COLS * ROWS)
     var night = 1
     var phase: Phase = .day
     /// A rack starts at ten tiles, as in the reference.
@@ -180,6 +285,8 @@ final class Game {
     var depleted = 0
     var nodeStock: [Cell: Int] = [:]
     private var pendingField = false
+    private let combo = ComboBits()
+    private var scratch = Beat()
     static let nodeSize = 40
     /// Worked-out resource tiles times nights held.
     var score: Int { return depleted * max(0, phase == .won || phase == .dawn ? night : night - 1) }
@@ -190,7 +297,8 @@ final class Game {
     // night state
     private var queues: [(Cell, [Int])] = []
     private(set) var gaps: [Gap] = []
-    private var dist: [Cell: Int] = [:]
+    /// Steps from each tile of the map, row after row, to the nearest tile beside a landmark; negative where there is no way.
+    private var dist = [Int](repeating: -1, count: COLS * ROWS)
     private(set) var tick = 0
     private var nextGap = 0
     private var nightKills = 0
@@ -204,7 +312,22 @@ final class Game {
         self.island = generateIsland(self.word)
         self.rng = RNG(UInt64(fnv(self.word)) &* 31 &+ seed)
         self.freeStones = loadout
+        tiles = island.tiles; codes = island.codes
         self.rack = draw()
+    }
+    /// The ASCII code of a tile; beyond the map lies sea, as for `at`.
+    private func code(_ c: Int, _ r: Int) -> UInt8 {
+        if c < 0 || r < 0 || c >= COLS || r >= ROWS { return UInt8(ascii: "~") }
+        return codes[r * COLS + c]
+    }
+    private func stoneOn(_ c: Int, _ r: Int) -> Stone? {
+        if c < 0 || r < 0 || c >= COLS || r >= ROWS { return nil }
+        return stoneGrid[r * COLS + c]
+    }
+    private func stoneOn(_ p: Cell) -> Stone? { return stoneOn(p.c, p.r) }
+    private func setStone(_ s: Stone?, at p: Cell) {
+        if p.c < 0 || p.r < 0 || p.c >= COLS || p.r >= ROWS { return }
+        stoneGrid[p.r * COLS + p.c] = s
     }
 
     // ---- day ----
@@ -304,24 +427,24 @@ final class Game {
     func firstLoadAt(_ c: Cell) -> [String: Int] { return firstLoad[c] ?? [:] }
     /// The last stone placed today can be taken back, as long as nothing has been told to it.
     var undoWord: String? {
-        guard phase == .day, let last = placedToday.last, last.0.tells.isEmpty, stoneAt[last.0.cell] === last.0 else { return nil }
+        guard phase == .day, let last = placedToday.last, last.0.tells.isEmpty, stoneOn(last.0.cell) === last.0 else { return nil }
         return last.0.word
     }
     /// A stone placed today, with nothing told to it, can still be picked up and moved.
     func canMove(_ cell: Cell) -> Bool {
-        if relics.contains(.nomadic), phase == .day, let hs = stoneAt[cell], hs.yields > 0 { return true }
+        if relics.contains(.nomadic), phase == .day, let hs = stoneOn(cell), hs.yields > 0 { return true }
         guard phase == .day else { return false }
-        return placedToday.contains { $0.0.cell == cell && $0.0.tells.isEmpty && stoneAt[cell] === $0.0 }
+        return placedToday.contains { $0.0.cell == cell && $0.0.tells.isEmpty && stoneOn(cell) === $0.0 }
     }
     @discardableResult
     func move(from: Cell, to: Cell) -> String? {
-        guard canMove(from), let s = stoneAt[from] else { return "that landmark is set" }
+        guard canMove(from), let s = stoneOn(from) else { return "that landmark is set" }
         if s.yields > 0 { return "a harvester stays where it first gathered" }
         if from == to { return nil }
         if !isOpen(to.c, to.r) { return "tile not open" }
-        stoneAt[from] = nil
+        setStone(nil, at: from)
         s.c = to.c; s.r = to.r
-        stoneAt[to] = s
+        setStone(s, at: to)
         rebearing()
         return nil
     }
@@ -330,7 +453,7 @@ final class Game {
         func letter(_ p: Cell) -> Character? {
             if p == cell { return ch }
             if let ig = ignoring, ig == p { return nil }
-            return stoneAt[p]?.initial
+            return stoneOn(p)?.initial
         }
         var best: (word: String, bonus: Int)? = nil
         for (dc, dr) in [(1, 0), (0, 1)] {
@@ -423,9 +546,12 @@ final class Game {
         }
         return best
     }
-    func at(_ c: Int, _ r: Int) -> Character { return island.at(c, r) }
-    func stone(_ c: Int, _ r: Int) -> Stone? { return stoneAt[Cell(c, r)] }
-    func isOpen(_ c: Int, _ r: Int) -> Bool { return at(c, r) == "." && stoneAt[Cell(c, r)] == nil }
+    func at(_ c: Int, _ r: Int) -> Character {
+        if c < 0 || r < 0 || c >= COLS || r >= ROWS { return "~" }
+        return tiles[r * COLS + c]
+    }
+    func stone(_ c: Int, _ r: Int) -> Stone? { return stoneOn(c, r) }
+    func isOpen(_ c: Int, _ r: Int) -> Bool { return code(c, r) == UInt8(ascii: ".") && stoneOn(c, r) == nil }
     func canSpell(_ w: String) -> Bool {
         var pool = rack
         for ch in w {
@@ -453,7 +579,7 @@ final class Game {
         }
         let s = Stone(word: w, c: c, r: r, kind: k, base: free && mastered.contains(w) ? (power(w) * 7 + 4) / 5 : power(w))
         s.relics = Set(relics); s.stats(); s.hp = s.maxhp
-        stones.append(s); stoneAt[s.cell] = s
+        stones.append(s); setStone(s, at: s.cell)
         placedToday.append((s, free))
         rebearing()
         // a harvester brings in its first load the moment it is placed, so it starts paying back today
@@ -469,7 +595,7 @@ final class Game {
         if phase != .day { return "not day" }
         let f = lex.flags(w)
         if !lex.isWord(w) || f == 0 { return "not a telling" }
-        guard let s = stoneAt[Cell(c, r)] else { return "no landmark there" }
+        guard let s = stoneOn(c, r) else { return "no landmark there" }
         if !canSpell(w) { return "letters missing" }
         if s.tells.count >= s.slots { return "full" }
         spend(w)
@@ -516,7 +642,7 @@ final class Game {
         return parts.joined(separator: ", ")
     }
     private func removeStone(_ s: Stone) {
-        stoneAt[s.cell] = nil
+        setStone(nil, at: s.cell)
         stones.removeAll { $0 === s }
     }
     /// Touching stones whose first letters read as a word (3+ letters), across or down, each gain that word's power.
@@ -529,11 +655,11 @@ final class Game {
             var seen = Set<Cell>()
             for start in sorted where !seen.contains(start) {
                 var cc = start.c, rr = start.r
-                while stoneAt[Cell(cc - dc, rr - dr)] != nil { cc -= dc; rr -= dr }
+                while stoneOn(cc - dc, rr - dr) != nil { cc -= dc; rr -= dr }
                 var run: [Cell] = []
-                while stoneAt[Cell(cc, rr)] != nil { run.append(Cell(cc, rr)); seen.insert(Cell(cc, rr)); cc += dc; rr += dr }
+                while stoneOn(cc, rr) != nil { run.append(Cell(cc, rr)); seen.insert(Cell(cc, rr)); cc += dc; rr += dr }
                 if run.count < 3 { continue }
-                let letters = run.map { stoneAt[$0]!.initial }
+                let letters = run.map { stoneOn($0)!.initial }
                 for i in 0..<run.count {
                     var j = i + 3
                     while j <= run.count {
@@ -623,7 +749,9 @@ final class Game {
               let rackS = o["rack"] as? String, let grid = o["grid"] as? [String], grid.count == ROWS,
               let st = o["stones"] as? [[String: Any]] else { return nil }
         let g = Game(lex: lex, word: word)
-        for (r, row) in grid.enumerated() { let chars = Array(row); if chars.count != COLS { return nil }; g.island.g[r] = chars }
+        var rows = g.island.g
+        for (r, row) in grid.enumerated() { let chars = Array(row); if chars.count != COLS { return nil }; rows[r] = chars }
+        g.island.g = rows
         g.night = night
         g.rackSize = min(Game.handCap, max(7, o["rackSize"] as? Int ?? 8))
         g.relics = (o["relics"] as? [String] ?? []).compactMap { Relic(rawValue: $0) }
@@ -641,12 +769,12 @@ final class Game {
         if let rs = o["rng"] as? String, let v = UInt64(rs) { g.rng.s = v }
         for d in st {
             guard let w = d["w"] as? String, let k = lex.kind(w), k != "-", let c = d["c"] as? Int, let r = d["r"] as? Int,
-                  c >= 0, r >= 0, c < COLS, r < ROWS, g.stoneAt[Cell(c, r)] == nil else { return nil }
+                  c >= 0, r >= 0, c < COLS, r < ROWS, g.stoneOn(c, r) == nil else { return nil }
             let s = Stone(word: w, c: c, r: r, kind: k, base: (d["base"] as? Int) ?? g.power(w))
             s.grow = d["grow"] as? Int ?? 0; s.atkAdd = d["atk"] as? Int ?? 0; s.hpAdd = d["hpAdd"] as? Int ?? 0
             s.reachAdd = (d["reach"] as? NSNumber)?.doubleValue ?? 0; s.tells = d["tells"] as? [String] ?? []
             s.relics = Set(g.relics); s.kin = d["kin"] as? Bool ?? false; s.aim = d["aim"] as? Int ?? 0; s.healAdd = d["heal"] as? Int ?? 0; s.gifts = (d["gifts"] as? [String] ?? []).compactMap { Signature(rawValue: $0) }
-            g.stones.append(s); g.stoneAt[s.cell] = s
+            g.stones.append(s); g.setStone(s, at: s.cell)
             s.stats(); s.hp = max(1, min(s.maxhp, d["hp"] as? Int ?? s.maxhp))
         }
         g.rebearing()
@@ -662,8 +790,8 @@ final class Game {
         if reach <= 0 || span < 1 { return n }
         for dr in -span...span {
             for dc in -span...span where Game.inRange(reach, c, r, c + dc, r + dr) {
-                let ch = at(c + dc, r + dr)
-                let k: String? = ch == "o" ? "tar" : ch == "s" ? "salt" : ch == "g" ? "glass" : nil
+                let ch = code(c + dc, r + dr)
+                let k: String? = ch == UInt8(ascii: "o") ? "tar" : ch == UInt8(ascii: "s") ? "salt" : ch == UInt8(ascii: "g") ? "glass" : nil
                 if let k = k { n[k, default: 0] += 1 }
             }
         }
@@ -677,58 +805,82 @@ final class Game {
     /// A stone being considered but not yet placed, so routes can be previewed with it standing.
     private var ghostStone: Cell? = nil
     func walk(_ c: Int, _ r: Int) -> Bool {
-        let ch = at(c, r)
+        let ch = code(c, r)
         if let g = ghostStone, g.c == c, g.r == r { return false }
-        return (ch == "." || ch == "=") && stoneAt[Cell(c, r)] == nil
+        return (ch == UInt8(ascii: ".") || ch == UInt8(ascii: "=")) && stoneOn(c, r) == nil
     }
     /// The routes silences would take if a stone stood on `cell` as well (or instead of `without`).
     func routes(ifStoneAt cell: Cell?, without: Cell? = nil) -> [[Cell]] {
         var lifted: Stone? = nil
         var liftedAt = 0
-        if let w = without, let s = stoneAt[w], let i = stones.firstIndex(where: { $0 === s }) { lifted = s; liftedAt = i; stoneAt[w] = nil; stones.remove(at: i) }
+        if let w = without, let s = stoneOn(w), let i = stones.firstIndex(where: { $0 === s }) { lifted = s; liftedAt = i; setStone(nil, at: w); stones.remove(at: i) }
         ghostStone = cell
-        let out = island.lanes.map { predictedRoute($0) }
+        // nothing changes between one lane and the next, so one field serves them all
+        let d = distances().steps
+        let out = island.lanes.map { route($0, d) }
         ghostStone = nil
-        if let s = lifted { stoneAt[s.cell] = s; stones.insert(s, at: liftedAt) }      // back in its old place: order decides who acts first
+        if let s = lifted { setStone(s, at: s.cell); stones.insert(s, at: liftedAt) }      // back in its old place: order decides who acts first
         return out
     }
     /// Steps from every walkable tile to the nearest tile beside a stone.
     func field() -> [Cell: Int] {
+        let (steps, reached) = distances()
+        // entered in the order the search reached them, as they always were, so the dictionary comes out the same
         var d: [Cell: Int] = [:]
-        var q: [Cell] = []
+        for i in reached { d[Cell(i % COLS, i / COLS)] = steps[i] }
+        return d
+    }
+    /// The same field for the tiles of the map row after row (negative: no way from there), and the tiles that have a
+    /// way, in the order a breadth-first search from the landmarks reaches them. Each walkable tile is given its distance
+    /// once and then looks at its four neighbours once.
+    private func distances() -> (steps: [Int], reached: [Int]) {
+        let codes = self.codes, grid = stoneGrid
+        // -1: can be walked, not reached yet; -2: cannot be walked
+        var steps = [Int](repeating: -2, count: COLS * ROWS)
+        for i in 0..<(COLS * ROWS) where grid[i] == nil && (codes[i] == UInt8(ascii: ".") || codes[i] == UInt8(ascii: "=")) { steps[i] = -1 }
         // erasures take the shortest way to the nearest landmark of any kind, harvesters included
         var seeds = stones.map { $0.cell }
-        if let g = ghostStone { seeds.append(g) }
-        for s in seeds {
-            for (a, b) in fourWays {
-                let p = Cell(s.c + a, s.r + b)
-                if walk(p.c, p.r) && d[p] == nil { d[p] = 0; q.append(p) }
+        if let g = ghostStone {
+            seeds.append(g)
+            if g.c >= 0 && g.r >= 0 && g.c < COLS && g.r < ROWS { steps[g.r * COLS + g.c] = -2 }
+        }
+        var reached: [Int] = []
+        reached.reserveCapacity(COLS * ROWS)
+        // first the tiles beside a landmark, then from each tile reached to its neighbours: east, west, south, north
+        for p in seeds {
+            for k in 0..<4 {
+                let c = p.c + (k == 0 ? 1 : k == 1 ? -1 : 0), r = p.r + (k == 2 ? 1 : k == 3 ? -1 : 0)
+                if c < 0 || r < 0 || c >= COLS || r >= ROWS { continue }
+                if steps[r * COLS + c] == -1 { steps[r * COLS + c] = 0; reached.append(r * COLS + c) }
             }
         }
         var head = 0
-        while head < q.count {
-            let cur = q[head]; head += 1
-            let dc = d[cur]!
-            for (a, b) in fourWays {
-                let p = Cell(cur.c + a, cur.r + b)
-                if walk(p.c, p.r) && d[p] == nil { d[p] = dc + 1; q.append(p) }
-            }
+        while head < reached.count {
+            let cur = reached[head]; head += 1
+            let c = cur % COLS, d = steps[cur] + 1
+            if c + 1 < COLS && steps[cur + 1] == -1 { steps[cur + 1] = d; reached.append(cur + 1) }
+            if c > 0 && steps[cur - 1] == -1 { steps[cur - 1] = d; reached.append(cur - 1) }
+            if cur + COLS < COLS * ROWS && steps[cur + COLS] == -1 { steps[cur + COLS] = d; reached.append(cur + COLS) }
+            if cur >= COLS && steps[cur - COLS] == -1 { steps[cur - COLS] = d; reached.append(cur - COLS) }
         }
-        return d
+        return (steps, reached)
     }
     /// The way a gap entering at a lane would walk right now, for the day-time route preview.
-    func predictedRoute(_ lane: Lane) -> [Cell] {
-        let d = field()
+    func predictedRoute(_ lane: Lane) -> [Cell] { return route(lane, distances().steps) }
+    /// The way down a field of distances from a lane's entry.
+    private func route(_ lane: Lane, _ d: [Int]) -> [Cell] {
+        func steps(_ p: Cell) -> Int { return p.c < 0 || p.r < 0 || p.c >= COLS || p.r >= ROWS ? -1 : d[p.r * COLS + p.c] }
         var cur = Cell(lane.c, lane.r)
         var out = [cur]
-        guard d[cur] != nil else { return out }
         for _ in 0..<200 {
-            guard let here = d[cur], here > 0 else { break }
+            let here = steps(cur)
+            if here <= 0 { break }
             var bestD = Int.max
             var bestP: Cell? = nil
             for (a, b) in fourWays {
                 let p = Cell(cur.c + a, cur.r + b)
-                if let v = d[p] {
+                let v = steps(p)
+                if v >= 0 {
                     if v < bestD || (v == bestD && (p.c, p.r) < (bestP!.c, bestP!.r)) { bestD = v; bestP = p }
                 }
             }
@@ -755,14 +907,14 @@ final class Game {
         }
         // every fifth night something larger comes with them
         if night % 5 == 0 && !queues.isEmpty { queues[0].1.append(3) }
-        gaps = []; dist = field(); tick = 0; nightKills = 0; nightLost = []
+        gaps = []; dist = distances().steps; tick = 0; nightKills = 0; nightLost = []
         for s in stones {
             s.nodes = []; s.harvests = 0
             if s.yields == 0 || s.reach <= 0 { continue }
             let n = Int(s.reach) + 1
             for dr in -n...n { for dc in -n...n where Game.inRange(s.reach, s.c, s.r, s.c + dc, s.r + dr) {
-                let ch = at(s.c + dc, s.r + dr)
-                if ch == "o" || ch == "s" || ch == "g" { s.nodes.append(Cell(s.c + dc, s.r + dr)) }
+                let ch = code(s.c + dc, s.r + dr)
+                if ch == UInt8(ascii: "o") || ch == UInt8(ascii: "s") || ch == UInt8(ascii: "g") { s.nodes.append(Cell(s.c + dc, s.r + dr)) }
             } }
         }
     }
@@ -773,236 +925,356 @@ final class Game {
         for i in 0..<k { if i % 7 == 6 && n >= 2 { h += 1 } else if i % 5 == 3 && n >= 3 { q += 1 } }
         return (k - h - q, h, q)
     }
+    /// An erasure is rubbed out. A tear leaves two scratches behind; a boss is counted.
+    private func broke(_ g: Gap, _ b: inout Beat) {
+        let st = g.state
+        if st.dead { return }
+        g.state.dead = true; kills += 1; nightKills += 1; b.add(.gapGone(cell: st.p))
+        if g.kind == 3 { bossKills += 1; b.add(.bossGone(cell: st.p)) }
+        if g.kind == 5 {
+            for _ in 0..<2 { nextGap += 1; gaps.append(Gap(id: nextGap, p: st.p, hp: max(1, g.maxhp * 2 / 5), atk: max(1, g.atk * 2 / 3), every: 1, kind: 2)) }
+        }
+        b.stale = true; b.sawDead = true
+    }
+    /// Reads where every erasure stands, if any has died, split or been pushed since the last reading.
+    private func look(_ b: inout Beat) {
+        if !b.stale { return }
+        b.seen = gaps
+        for i in 0..<b.seen.count { let st = b.seen[i].state; b.note(i, st.p, st.dead) }
+        b.stale = false
+    }
+    private func hurt(_ g: Gap, _ d0: Int, _ src: Stone, _ bits: UInt32, _ b: inout Beat) {
+        let st = g.state
+        if st.dead { return }
+        var d = st.cursed > 0 ? (b.obscene ? d0 * 3 / 2 : d0 * 5 / 4) : d0
+        if g.kind == 6 { d = max(1, d * 2 / 3) }
+        let hp = st.hp - d
+        g.state.hp = hp; src.dealt += d
+        if b.wreckersLuck && rng.int(100) < 7 { let k = ["tar", "salt", "glass"][rng.int(3)]; res[k]! += 1; nightGained[k, default: 0] += 1 }
+        if bits & Signature.leech.bit != 0 && src.hp < src.maxhp { src.hp = min(src.maxhp, src.hp + max(1, bits & combo.frenzy == combo.frenzy ? d * 2 / 3 : d / 3)) }
+        if hp <= 0 {
+            broke(g, &b)
+            if bits & combo.blight == combo.blight && (st.burn > 0 || st.poison > 0) {
+                for o in gaps where o !== g && !o.dead && abs(o.p.c - st.p.c) + abs(o.p.r - st.p.r) <= 1 {
+                    o.burn = max(o.burn, 3); o.burnDmg = max(o.burnDmg, st.burnDmg, 1)
+                    o.poison = max(o.poison, 8); o.poisonDmg = max(o.poisonDmg, st.poisonDmg, 1)
+                }
+            }
+            if bits & Signature.wealth.bit != 0 {
+                wealthKills += 1
+                if wealthKills % 3 == 0 { let k = ["tar", "salt", "glass"][(wealthKills / 3) % 3]; res[k]! += 1; nightGained[k, default: 0] += 1 }
+            }
+        }
+    }
+    /// What a hit of `d` from a stone leaves on an erasure besides the damage.
+    private func afflict(_ o: Gap, _ d: Int, _ s: Stone, _ bits: UInt32, _ b: inout Beat) {
+        var st = o.state
+        if st.dead { return }
+        if s.kindCode == UInt8(ascii: "D") && st.stun == 0 { st.stunFor(4, kind: o.kind) }
+        if bits & combo.steam == combo.steam && st.stun == 0 { st.stunFor(2, kind: o.kind) }
+        if bits & Signature.curse.bit != 0 { st.cursed = 8 }
+        if bits & Signature.burn.bit != 0 { st.burn = 3; st.burnDmg = max(st.burnDmg, max(1, d / 3)) }
+        if bits & Signature.poison.bit != 0 { st.poison = bits & combo.plague == combo.plague ? 16 : 8; st.poisonDmg = max(st.poisonDmg, max(1, d / 5)) }
+        if bits & Signature.slow.bit != 0 && o.kind != 7 { st.slow = 4 }
+        if bits & Signature.push.bit != 0 && st.pushCD == 0 && o.kind != 3, steps(st.p) >= 0 {
+            // back the way it came: the neighbouring tile furthest from the stones
+            var bestD = steps(st.p), bestP: Cell? = nil
+            for (a, w) in fourWays {
+                let q = Cell(st.p.c + a, st.p.r + w)
+                let dd = steps(q)
+                if dd > bestD, stoneOn(q) == nil { bestD = dd; bestP = q }
+            }
+            if let q = bestP { st.p = q; st.pushCD = 5; b.stale = true }
+        }
+        o.state = st
+    }
+    /// Steps from a tile to the nearest landmark, by the field as it stands; negative where there is no way.
+    private func steps(_ p: Cell) -> Int { return p.c < 0 || p.r < 0 || p.c >= COLS || p.r >= ROWS ? -1 : dist[p.r * COLS + p.c] }
+    /// One blow from a stone, with everything its powers add to it.
+    private func strike(_ s: Stone, _ bits: UInt32, _ target: Gap, _ dmg: Int, _ b: inout Beat) {
+        var d = dmg
+        let ts = target.state
+        if bits & Signature.reap.bit != 0 && (bits & combo.executioner == combo.executioner ? ts.hp * 4 < target.maxhp * 3 : ts.hp * 2 < target.maxhp) { d *= 2 }
+        if (bits & combo.icicle == combo.icicle && ts.slow > 0) || (bits & combo.knell == combo.knell && ts.stun > 0) { d = d * 3 / 2 }
+        let burst = s.kindCode == UInt8(ascii: "S") || bits & Signature.blast.bit != 0
+        let tp = ts.p
+        if burst {
+            let carries = bits & combo.inferno == combo.inferno || bits & combo.miasma == combo.miasma || bits & combo.shockwave == combo.shockwave
+            // Nothing done to one erasure here moves or rubs out another, so where they stood when the blow landed is where
+            // each stands at its turn.
+            look(&b)
+            let seen = b.seen
+            for i in 0..<seen.count where !b.gone[i] && abs(b.at[i].c - tp.c) + abs(b.at[i].r - tp.r) <= 1 {
+                let o = seen[i]
+                if o === target || o.kind == 3 { continue }
+                hurt(o, max(1, d / 2), s, bits, &b)
+                if carries { afflict(o, d, s, bits, &b) }
+            }
+        }
+        b.add(.shot(from: s.cell, to: tp, splash: burst))
+        hurt(target, d, s, bits, &b)
+        if bits & Signature.chain.bit != 0 {
+            var n = 0
+            let most = bits & combo.conductor == combo.conductor || bits & combo.storm == combo.storm ? 4 : 2
+            look(&b)
+            let seen = b.seen
+            for i in 0..<seen.count where n < most && !b.gone[i] && abs(b.at[i].c - tp.c) + abs(b.at[i].r - tp.r) <= 2 {
+                let o = seen[i]
+                if o === target { continue }
+                b.add(.shot(from: tp, to: b.at[i], splash: false)); hurt(o, max(1, d / 2), s, bits, &b); n += 1
+                if b.skewering && rng.int(4) == 0 { hurt(o, max(1, d / 2), s, bits, &b) }
+            }
+        }
+        afflict(target, d, s, bits, &b)
+    }
+    /// A harvester works through the night, one draw at a time; a tile gives out when it is emptied.
+    private func harvest(_ s: Stone, _ b: inout Beat) {
+        s.nodes.removeAll { let ch = code($0.c, $0.r); return !(ch == UInt8(ascii: "o") || ch == UInt8(ascii: "s") || ch == UInt8(ascii: "g")) }
+        if s.nodes.isEmpty { return }
+        let cell = s.nodes[s.harvests % s.nodes.count]; s.harvests += 1
+        let ch = code(cell.c, cell.r)
+        let k = ch == UInt8(ascii: "o") ? "tar" : ch == UInt8(ascii: "s") ? "salt" : "glass"
+        let left = nodeStock[cell] ?? Game.nodeSize
+        let amt = min(left, harvestAmount * s.yields)
+        res[k]! += amt; nightGained[k, default: 0] += amt
+        nodeStock[cell] = left - amt
+        let gone = left - amt <= 0
+        if gone { island.g[cell.r][cell.c] = "."; depleted += 1; terrainVersion += 1; pendingField = true }
+        b.add(.harvest(cell: s.cell, kind: k, amount: amt, emptied: gone ? cell : nil))
+        if b.replenishing { s.hp = s.maxhp }
+    }
     /// One beat of the night. Returns what happened, for drawing.
     func nightTick() -> [NightEvent] {
         guard phase == .night else { return [] }
-        var ev: [NightEvent] = []
+        var b = Beat()
+        swap(&b, &scratch)
+        beat(&b)
+        let ev = b.ev
+        b.clear()
+        swap(&b, &scratch)
+        return ev
+    }
+    private func beat(_ b: inout Beat) {
         tick += 1
-        /// An erasure is rubbed out. A tear leaves two scratches behind; a boss is counted.
-        func broke(_ g: Gap) {
-            if g.dead { return }
-            g.dead = true; kills += 1; nightKills += 1; ev.append(.gapGone(cell: g.p))
-            if g.kind == 3 { bossKills += 1; ev.append(.bossGone(cell: g.p)) }
-            if g.kind == 5 {
-                for _ in 0..<2 { nextGap += 1; gaps.append(Gap(id: nextGap, p: g.p, hp: max(1, g.maxhp * 2 / 5), atk: max(1, g.atk * 2 / 3), every: 1, kind: 2)) }
+        let tick = self.tick
+        for r in relics {
+            switch r {
+            case .blotter: b.blotter = true; case .obscene: b.obscene = true; case .wreckersLuck: b.wreckersLuck = true
+            case .skewering: b.skewering = true; case .replenishing: b.replenishing = true; case .sheathing: b.sheathing = true
+            default: break
             }
         }
         let n = night, t = tier
-        // harder islands start tougher; every night after the first is tougher by a share of that, so the first nights can be held bare and the last cannot
-        let hp0 = (HP_A + HP_T * Double(t)) * pow(HP_G + HP_GT * INTENSITY[min(8, max(1, t))], Double(n - 1)) * GAP_HP
-        let atk0 = (ATK_A + ATK_T * Double(t)) * pow(ATK_G, Double(n - 1))
-        for g in gaps { g.from = g.p }
-        if (tick - 1) % spawnGap(n) == 0 {
+        if (tick - 1) % spawnGap(n) == 0 && gapsToCome > 0 {
+            // harder islands start tougher; every night after the first is tougher by a share of that, so the first nights can be held bare and the last cannot
+            let hp0 = (HP_A + HP_T * Double(t)) * pow(HP_G + HP_GT * INTENSITY[min(8, max(1, t))], Double(n - 1)) * GAP_HP
+            let atk0 = (ATK_A + ATK_T * Double(t)) * pow(ATK_G, Double(n - 1))
             for i in queues.indices where !queues[i].1.isEmpty {
                 let kd = queues[i].1.removeFirst()
                 let m = erasureStats[min(kd, erasureStats.count - 1)]
                 nextGap += 1
-                gaps.append(Gap(id: nextGap, p: queues[i].0, hp: pyRound(hp0 * m.0 * (relics.contains(.blotter) ? 0.85 : 1)), atk: max(1, pyRound(atk0 * m.1)), every: m.2, kind: kd))
+                gaps.append(Gap(id: nextGap, p: queues[i].0, hp: pyRound(hp0 * m.0 * (b.blotter ? 0.85 : 1)), atk: max(1, pyRound(atk0 * m.1)), every: m.2, kind: kd))
             }
         }
-        // what is alight keeps burning, what is poisoned keeps failing
-        for g in gaps where !g.dead {
-            if g.burn > 0 { g.burn -= 1; g.hp -= g.burnDmg }
-            if g.poison > 0 { g.poison -= 1; g.hp -= g.poisonDmg }
-            if g.pushCD > 0 { g.pushCD -= 1 }
-            if g.cursed > 0 { g.cursed -= 1 }
-            if g.kind == 4 && g.burn == 0 && g.poison == 0 && g.hp < g.maxhp { g.hp = min(g.maxhp, g.hp + max(1, g.maxhp / 30)) }
-            if g.hp <= 0 { broke(g) }
+        // Every erasure is looked at once: where it stands now is where it will be drawn moving from, and what is alight
+        // keeps burning, what is poisoned keeps failing. The same look tells the landmarks where each one stands.
+        b.seen = gaps
+        for i in 0..<b.seen.count {
+            let g = b.seen[i]
+            var st = g.state
+            st.from = st.p
+            if st.dead { g.state = st; b.sawDead = true; b.note(i, st.p, true); continue }
+            if st.burn > 0 { st.burn -= 1; st.hp -= st.burnDmg }
+            if st.poison > 0 { st.poison -= 1; st.hp -= st.poisonDmg }
+            if st.pushCD > 0 { st.pushCD -= 1 }
+            if st.cursed > 0 { st.cursed -= 1 }
+            if g.kind == 4 && st.burn == 0 && st.poison == 0 && st.hp < g.maxhp { st.hp = min(g.maxhp, st.hp + max(1, g.maxhp / 30)) }
+            g.state = st
+            if st.hp <= 0 { broke(g, &b) }
+            b.note(i, st.p, st.hp <= 0)
         }
-        func hurt(_ g: Gap, _ d0: Int, _ src: Stone) {
-            if g.dead { return }
-            var d = g.cursed > 0 ? (relics.contains(.obscene) ? d0 * 3 / 2 : d0 * 5 / 4) : d0
-            if g.kind == 6 { d = max(1, d * 2 / 3) }
-            g.hp -= d; src.dealt += d
-            if relics.contains(.wreckersLuck) && rng.int(100) < 7 { let k = ["tar", "salt", "glass"][rng.int(3)]; res[k]! += 1; nightGained[k, default: 0] += 1 }
-            if src.has(.leech) && src.hp < src.maxhp { src.hp = min(src.maxhp, src.hp + max(1, src.syn(.frenzy) ? d * 2 / 3 : d / 3)) }
-            if g.hp <= 0 {
-                broke(g)
-                if src.syn(.blight) && (g.burn > 0 || g.poison > 0) {
-                    for o in gaps where o !== g && !o.dead && abs(o.p.c - g.p.c) + abs(o.p.r - g.p.r) <= 1 {
-                        o.burn = max(o.burn, 3); o.burnDmg = max(o.burnDmg, g.burnDmg, 1)
-                        o.poison = max(o.poison, 8); o.poisonDmg = max(o.poisonDmg, g.poisonDmg, 1)
-                    }
-                }
-                if src.has(.wealth) {
-                    wealthKills += 1
-                    if wealthKills % 3 == 0 { let k = ["tar", "salt", "glass"][(wealthKills / 3) % 3]; res[k]! += 1; nightGained[k, default: 0] += 1 }
-                }
-            }
-        }
-        /// One blow from a stone, with everything its powers add to it.
-        func strike(_ s: Stone, _ target: Gap, _ dmg: Int) {
-            var d = dmg
-            if s.has(.reap) && (s.syn(.executioner) ? target.hp * 4 < target.maxhp * 3 : target.hp * 2 < target.maxhp) { d *= 2 }
-            if (s.syn(.icicle) && target.slow > 0) || (s.syn(.knell) && target.stun > 0) { d = d * 3 / 2 }
-            /// What a hit leaves on an erasure besides the damage.
-            func afflict(_ o: Gap) {
-                if o.dead { return }
-                if s.kind == "D" && o.stun == 0 { o.stunFor(4) }
-                if s.syn(.steam) && o.stun == 0 { o.stunFor(2) }
-                if s.has(.curse) { o.cursed = 8 }
-                if s.has(.burn) { o.burn = 3; o.burnDmg = max(o.burnDmg, max(1, d / 3)) }
-                if s.has(.poison) { o.poison = s.syn(.plague) ? 16 : 8; o.poisonDmg = max(o.poisonDmg, max(1, d / 5)) }
-                if s.has(.slow) && o.kind != 7 { o.slow = 4 }
-                if s.has(.push) && o.pushCD == 0 && o.kind != 3, let here = dist[o.p] {
-                    // back the way it came: the neighbouring tile furthest from the stones
-                    var bestD = here, bestP: Cell? = nil
-                    for (a, b) in fourWays {
-                        let q = Cell(o.p.c + a, o.p.r + b)
-                        if let dd = dist[q], dd > bestD, stoneAt[q] == nil { bestD = dd; bestP = q }
-                    }
-                    if let q = bestP { o.p = q; o.pushCD = 5 }
-                }
-            }
-            let burst = s.kind == "S" || s.has(.blast)
-            let carries = s.syn(.inferno) || s.syn(.miasma) || s.syn(.shockwave)
-            if burst {
-                for o in gaps where o !== target && !o.dead && o.kind != 3 && abs(o.p.c - target.p.c) + abs(o.p.r - target.p.r) <= 1 {
-                    hurt(o, max(1, d / 2), s)
-                    if carries { afflict(o) }
-                }
-            }
-            ev.append(.shot(from: s.cell, to: target.p, splash: burst))
-            hurt(target, d, s)
-            if s.has(.chain) {
-                var n = 0
-                let most = s.syn(.conductor) || s.syn(.storm) ? 4 : 2
-                for o in gaps where o !== target && !o.dead && n < most && abs(o.p.c - target.p.c) + abs(o.p.r - target.p.r) <= 2 {
-                    ev.append(.shot(from: target.p, to: o.p, splash: false)); hurt(o, max(1, d / 2), s); n += 1
-                    if relics.contains(.skewering) && rng.int(4) == 0 { hurt(o, max(1, d / 2), s) }
-                }
-            }
-            afflict(target)
-        }
+        // a tear rubbed out just now left two scratches the reading above does not hold
+        b.stale = gaps.count != b.seen.count
         // stones act
+        let stones = self.stones
         for s in stones {
-            if s.yields > 0 && tick % 3 == 0 {
-                // a harvester works through the night, one draw at a time; a tile gives out when it is emptied
-                s.nodes.removeAll { let ch = at($0.c, $0.r); return !(ch == "o" || ch == "s" || ch == "g") }
-                if !s.nodes.isEmpty {
-                    let cell = s.nodes[s.harvests % s.nodes.count]; s.harvests += 1
-                    let ch = at(cell.c, cell.r)
-                    let k = ch == "o" ? "tar" : ch == "s" ? "salt" : "glass"
-                    let left = nodeStock[cell] ?? Game.nodeSize
-                    let amt = min(left, harvestAmount * s.yields)
-                    res[k]! += amt; nightGained[k, default: 0] += amt
-                    nodeStock[cell] = left - amt
-                    let gone = left - amt <= 0
-                    if gone { island.g[cell.r][cell.c] = "."; depleted += 1; terrainVersion += 1; pendingField = true }
-                    ev.append(.harvest(cell: s.cell, kind: k, amount: amt, emptied: gone ? cell : nil))
-                    if relics.contains(.replenishing) { s.hp = s.maxhp }
-                }
-            }
-            if s.has(.regen) && tick % 2 == 0 && s.hp < s.maxhp { s.hp = min(s.maxhp, s.hp + max(1, s.maxhp / 40)) }
-            if s.heal > 0 {
-                if s.has(.healer) {
-                    for o in stones where o !== s && o.hp < o.maxhp && Game.inRange(s.reach, s.c, s.r, o.c, o.r) { o.hp = min(o.maxhp, o.hp + s.heal) }
+            let bits = s.powerBits
+            if tick % 3 == 0 && s.yields > 0 { harvest(s, &b) }
+            if bits & Signature.regen.bit != 0 && tick % 2 == 0 && s.hp < s.maxhp { s.hp = min(s.maxhp, s.hp + max(1, s.maxhp / 40)) }
+            let heal = s.heal
+            if heal > 0 {
+                if bits & Signature.healer.bit != 0 {
+                    for o in stones where o !== s && o.hp < o.maxhp && Game.inRange(s.reach, s.c, s.r, o.c, o.r) { o.hp = min(o.maxhp, o.hp + heal) }
                 } else {
-                    for (a, b) in fourWays {
-                        if let o = stoneAt[Cell(s.c + a, s.r + b)], o.hp < o.maxhp { o.hp = min(o.maxhp, o.hp + s.heal) }
+                    for (a, w) in fourWays {
+                        if let o = stoneOn(s.c + a, s.r + w), o.hp < o.maxhp { o.hp = min(o.maxhp, o.hp + heal) }
                     }
                 }
             }
-            if s.has(.toll) && tick % 6 == 0 {
-                for g in gaps where !g.dead && g.stun == 0 && Game.inRange(s.reach, s.c, s.r, g.p.c, g.p.r) { g.stunFor(s.syn(.deepFreeze) ? 4 : 2) }
-            }
-            if s.atk == 0 || (s.kind == "R" && tick % 2 == 1) { continue }
-            let strikes = (s.kind == "H" ? 2 : 1) * (s.has(.haste) ? 2 : 1)
-            var dmg = s.atk
-            if s.has(.rage) { dmg += s.atk * (s.maxhp - s.hp) / max(1, s.maxhp) }
-            let r2 = (s.reach + 0.5) * (s.reach + 0.5)
-            for _ in 0..<strikes {
-                var inR: [(Int, Gap)] = []
-                for g in gaps where !g.dead {
-                    let d = (g.p.c - s.c) * (g.p.c - s.c) + (g.p.r - s.r) * (g.p.r - s.r)      // straight-line distance, squared
-                    if Double(d) <= r2 { inR.append((d, g)) }
+            let atk = s.atk
+            if atk == 0 && bits & (Signature.weaken.bit | Signature.toll.bit) == 0 { continue }
+            let reach = s.reach, sc = s.c, sr = s.r
+            if bits & Signature.weaken.bit != 0 { b.weak.append((s, sc, sr, reach)) }
+            if bits & Signature.toll.bit != 0 && tick % 6 == 0 {
+                look(&b)
+                for i in 0..<b.seen.count where !b.gone[i] && Game.inRange(reach, sc, sr, b.at[i].c, b.at[i].r) {
+                    let g = b.seen[i]
+                    if g.stun == 0 { g.stunFor(bits & combo.deepFreeze == combo.deepFreeze ? 4 : 2) }
                 }
-                if inR.isEmpty { break }
-                if s.aim == 1 { inR.sort { $0.1.hp != $1.1.hp ? $0.1.hp > $1.1.hp : $0.1.id < $1.1.id } }
-                else if s.aim == 2 { inR.sort { $0.1.hp != $1.1.hp ? $0.1.hp < $1.1.hp : $0.1.id < $1.1.id } }
-                else { inR.sort { $0.0 != $1.0 ? $0.0 < $1.0 : ($0.1.hp != $1.1.hp ? $0.1.hp < $1.1.hp : $0.1.id < $1.1.id) } }
-                let n = s.has(.volley) ? min(3, inR.count) : 1
+            }
+            if atk == 0 || (s.kindCode == UInt8(ascii: "R") && tick % 2 == 1) { continue }
+            let strikes = (s.kindCode == UInt8(ascii: "H") ? 2 : 1) * (bits & Signature.haste.bit != 0 ? 2 : 1)
+            var dmg = atk
+            if bits & Signature.rage.bit != 0 { let hp = s.hp, maxhp = s.maxhp; dmg += atk * (maxhp - hp) / max(1, maxhp) }
+            let r2 = (reach + 0.5) * (reach + 0.5)
+            let volley = bits & Signature.volley.bit != 0, pierce = bits & Signature.pierce.bit != 0
+            // Whom it strikes first: 1 the strongest, 2 the weakest, anything else the nearest (then the weaker). No two
+            // erasures share a number, so each order has exactly one first. The aim is asked once there is a choice.
+            var aim = 0, nearest = true, aimKnown = false
+            for _ in 0..<strikes {
+                look(&b)
+                let seen = b.seen
+                if !(volley || pierce) {
+                    // one blow at the first in its order: picked out as the erasures are passed, no list made
+                    var first = -1, firstD = 0, firstHP = 0, hpKnown = false
+                    for i in 0..<seen.count where !b.gone[i] {
+                        let d = (b.at[i].c - sc) * (b.at[i].c - sc) + (b.at[i].r - sr) * (b.at[i].r - sr)      // straight-line distance, squared
+                        if Double(d) > r2 { continue }
+                        if first < 0 { first = i; firstD = d; continue }
+                        if !aimKnown { aim = s.aim; nearest = aim != 1 && aim != 2; aimKnown = true }
+                        if nearest && d != firstD {
+                            if d < firstD { first = i; firstD = d; hpKnown = false }
+                            continue
+                        }
+                        if !hpKnown { firstHP = seen[first].hp; hpKnown = true }
+                        let hp = seen[i].hp
+                        if hp != firstHP ? (aim == 1 ? hp > firstHP : hp < firstHP) : seen[i].id < seen[first].id { first = i; firstD = d; firstHP = hp }
+                    }
+                    if first < 0 { break }
+                    strike(s, bits, seen[first], dmg, &b)
+                    continue
+                }
+                b.inR.removeAll(keepingCapacity: true)
+                for i in 0..<seen.count where !b.gone[i] {
+                    let d = (b.at[i].c - sc) * (b.at[i].c - sc) + (b.at[i].r - sr) * (b.at[i].r - sr)
+                    if Double(d) <= r2 { b.inR.append((d, 0, i)) }
+                }
+                if b.inR.isEmpty { break }
+                if b.inR.count > 1 {
+                    if !aimKnown { aim = s.aim; nearest = aim != 1 && aim != 2; aimKnown = true }
+                    let aim = aim, nearest = nearest
+                    for j in b.inR.indices { b.inR[j].hp = seen[b.inR[j].i].hp }
+                    b.inR.sort { x, y in
+                        if nearest && x.d != y.d { return x.d < y.d }
+                        return x.hp != y.hp ? (aim == 1 ? x.hp > y.hp : x.hp < y.hp) : seen[x.i].id < seen[y.i].id
+                    }
+                }
+                let n = volley ? min(3, b.inR.count) : 1
                 let each = n > 1 ? max(1, dmg * 6 / 10) : dmg
-                for k in 0..<n { strike(s, inR[k].1, each) }
-                if s.has(.pierce) && inR.count > n { strike(s, inR[n].1, each) }
+                // the blows change who stands where, but not whom this landmark chose
+                for k in 0..<n { strike(s, bits, seen[b.inR[k].i], each, &b) }
+                if pierce && b.inR.count > n { strike(s, bits, seen[b.inR[n].i], each, &b) }
             }
         }
-        if pendingField { pendingField = false; dist = field() }
-        gaps.removeAll { $0.dead }
+        if pendingField { pendingField = false; dist = distances().steps }
+        b.seen = []
+        if b.sawDead { gaps.removeAll { $0.dead }; b.sawDead = false }
         // gaps act
         var changed = false
-        var fighters = false; _ = fighters
+        var grid = stoneGrid
+        let dist = self.dist
         for g in gaps {
-            if g.dead { continue }
-            if g.stun > 1 { g.stun -= 1; continue }
-            if g.stun == 1 { g.stun = 0 }
-            if tick % g.every != 0 { continue }
-            if g.slow > 0 { g.slow -= 1; if tick % (2 * g.every) != 0 { continue } }        // slowed: every other turn
-            let c = g.p.c, r = g.p.r
+            var st = g.state
+            if st.dead { continue }
+            if st.stun > 1 { g.state.stun = st.stun - 1; continue }
+            var touched = false
+            if st.stun == 1 { st.stun = 0; touched = true }
+            var acts = tick % g.every == 0
+            if acts && st.slow > 0 { st.slow -= 1; touched = true; if tick % (2 * g.every) != 0 { acts = false } }        // slowed: every other turn
+            if touched { g.state = st }
+            if !acts { continue }
+            let c = st.p.c, r = st.p.r
             var tg: Stone? = nil
-            for (a, b) in fourWays {
+            for k in 0..<4 {
                 // an Object beside a silence draws the attack; otherwise the weakest stone is struck
-                guard let s = stoneAt[Cell(c + a, r + b)] else { continue }
-                if tg == nil { tg = s; continue }
-                let sObj = s.kind == "W" || s.has(.lure), tObj = tg!.kind == "W" || tg!.has(.lure)
-                if (sObj && !tObj) || (sObj == tObj && s.hp < tg!.hp) { tg = s }
+                let nc = c + (k == 0 ? 1 : k == 1 ? -1 : 0), nr = r + (k == 2 ? 1 : k == 3 ? -1 : 0)      // east, west, south, north
+                if nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS { continue }
+                guard let s = grid[nr * COLS + nc] else { continue }
+                guard let held = tg else { tg = s; continue }
+                let sObj = s.kindCode == UInt8(ascii: "W") || s.powerBits & Signature.lure.bit != 0
+                let tObj = held.kindCode == UInt8(ascii: "W") || held.powerBits & Signature.lure.bit != 0
+                if (sObj && !tObj) || (sObj == tObj && s.hp < held.hp) { tg = s }
             }
             if let s = tg {
                 var blow = g.atk
                 // a wave that drags on turns ugly: no stalemates
                 if tick > 600 { blow *= 1 << min(6, (tick - 500) / 100) }
-                if stones.contains(where: { $0.has(.weaken) && Game.inRange($0.reach, $0.c, $0.r, c, r) }) { blow = max(1, blow * 2 / 3) }
-                if relics.contains(.sheathing) { blow = max(1, blow * 4 / 5) }
+                if b.weak.contains(where: { Game.inRange($0.reach, $0.c, $0.r, c, r) }) { blow = max(1, blow * 2 / 3) }
+                if b.sheathing { blow = max(1, blow * 4 / 5) }
                 if g.kind == 3 { blow = min(blow, max(1, s.maxhp / 4)) }
-                s.hp -= s.has(.armour) ? max(1, blow * 2 / 3) : blow
-                ev.append(.struck(stone: s.cell))
-                if s.thorn > 0 { g.hp -= s.thorn; s.dealt += s.thorn }
-                if g.hp <= 0 { broke(g) }
-                if s.hp <= 0 { removeStone(s); changed = true; nightLost.append(s.word); ev.append(.stoneLost(cell: s.cell, word: s.word)); fighters = stones.contains { $0.kind != "N" } }
+                let hp = s.hp - (s.powerBits & Signature.armour.bit != 0 ? max(1, blow * 2 / 3) : blow)
+                s.hp = hp
+                b.add(.struck(stone: s.cell))
+                let thorn = s.thorn
+                if thorn > 0 {
+                    g.state.hp = st.hp - thorn; s.dealt += thorn
+                    if st.hp - thorn <= 0 { broke(g, &b) }
+                } else if st.hp <= 0 { broke(g, &b) }
+                if hp <= 0 {
+                    grid = []       // the only holder of the table while a landmark is taken off it
+                    removeStone(s); changed = true; nightLost.append(s.word); b.add(.stoneLost(cell: s.cell, word: s.word))
+                    grid = stoneGrid; b.weak.removeAll { $0.stone === s }
+                }
                 continue
             }
-            if let here = dist[g.p] {
+            let here = c < 0 || r < 0 || c >= COLS || r >= ROWS ? -1 : dist[r * COLS + c]
+            if here >= 0 {
                 var bestD = Int.max
                 var bestP: Cell? = nil
-                for (a, b) in fourWays {
-                    let p = Cell(c + a, r + b)
-                    if let d = dist[p] {
-                        if d < bestD || (d == bestD && (p.c, p.r) < (bestP!.c, bestP!.r)) { bestD = d; bestP = p }
+                for k in 0..<4 {
+                    let nc = c + (k == 0 ? 1 : k == 1 ? -1 : 0), nr = r + (k == 2 ? 1 : k == 3 ? -1 : 0)
+                    if nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS { continue }
+                    let d = dist[nr * COLS + nc]
+                    if d >= 0 {
+                        if d < bestD || (d == bestD && (nc, nr) < (bestP!.c, bestP!.r)) { bestD = d; bestP = Cell(nc, nr) }
                     }
                 }
-                if let p = bestP, bestD < here { g.p = p }
+                if let p = bestP, bestD < here { g.state.p = p }
                 continue
             }
             // no route: head straight for the nearest stone and unmake whatever is in the way
-            if stones.isEmpty { break }
-            var near = stones[0].cell
+            if self.stones.isEmpty { break }
+            var near = self.stones[0].cell
             var nd = Int.max
-            for s in stones {
+            for s in self.stones {
                 let d = abs(s.c - c) + abs(s.r - r)
                 if d < nd { nd = d; near = s.cell }
             }
             let step: Cell
             if abs(near.c - c) >= abs(near.r - r) && near.c != c { step = Cell(c + (near.c > c ? 1 : -1), r) }
             else { step = Cell(c, r + (near.r > r ? 1 : -1)) }
-            let ch = at(step.c, step.r)
-            if let blocker = stoneAt[step] {
+            let ch = code(step.c, step.r)
+            if let blocker = stoneOn(step) {
                 // a stone in the way of a silence with no other route is struck, whatever it is
                 blocker.hp -= g.atk
-                ev.append(.struck(stone: blocker.cell))
-                if blocker.hp <= 0 { removeStone(blocker); changed = true; nightLost.append(blocker.word); ev.append(.stoneLost(cell: blocker.cell, word: blocker.word)); fighters = stones.contains { $0.kind != "N" } }
+                b.add(.struck(stone: blocker.cell))
+                if blocker.hp <= 0 {
+                    grid = []
+                    removeStone(blocker); changed = true; nightLost.append(blocker.word); b.add(.stoneLost(cell: blocker.cell, word: blocker.word))
+                    grid = stoneGrid; b.weak.removeAll { $0.stone === blocker }
+                }
             }
             else if walk(step.c, step.r) { g.p = step }
-            else if "#Tw~osg".contains(ch) && step.c >= 0 && step.r >= 0 && step.c < COLS && step.r < ROWS {
+            else if "#Tw~osg".utf8.contains(ch) && step.c >= 0 && step.r >= 0 && step.c < COLS && step.r < ROWS {
                 let left = (blockHP[step] ?? 24) - g.atk
                 blockHP[step] = left
-                if left <= 0 { island.g[step.r][step.c] = "."; changed = true; terrainVersion += 1; ev.append(.unmade(cell: step)) }
-            } else if ch == "X" { g.p = step }
+                if left <= 0 { island.g[step.r][step.c] = "."; changed = true; terrainVersion += 1; b.add(.unmade(cell: step)) }
+            } else if ch == UInt8(ascii: "X") { g.p = step }
         }
-        gaps.removeAll { $0.dead }
-        if changed { rebearing(); dist = field() }
-        if stones.isEmpty { phase = .lost; finishReport(); return ev }
+        if b.sawDead { gaps.removeAll { $0.dead } }
+        if changed { rebearing(); self.dist = distances().steps }
+        if self.stones.isEmpty { phase = .lost; finishReport(); return }
         if gaps.isEmpty && gapsToCome == 0 { dawn() }
-        return ev
     }
     private func finishReport() {
         report = DawnReport()
