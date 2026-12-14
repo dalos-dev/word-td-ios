@@ -118,10 +118,4 @@ final class Canvas {
         let edge = outline ?? fill
         for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, edge) }
     }
-    func ring(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RGB) {
-        // small ellipse outline in a box
-        let cx = Double(x0 + x1) / 2, cy = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2, ry = Double(y1 - y0) / 2
-        var a = 0.0
-        while a < 6.2832 { set(Int((cx + rx * cos(a)).rounded()), Int((cy + ry * sin(a)).rounded()), c); a += 0.2 }
-    }
 }
