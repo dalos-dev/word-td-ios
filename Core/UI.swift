@@ -191,7 +191,7 @@ final class App {
     private func applyTalents(_ g: Game, landing: Bool) {
         if landing {
             g.perks = talents
-            if talents.contains("provisioned") { g.res["salt"]! += 10 }
+            if talents.contains("provisioned") { g.res["salt", default: 0] += 10 }
             if talents.contains("longrack") { g.rackSize = 11; g.rack = g.refill(g.rack) }
             g.bonusSwapLeft = talents.contains("swap")
         }
@@ -968,7 +968,7 @@ final class App {
                 if on { rect(px + 5, y + 3, pw - 10, rowH - 5, Ink.paperOn, 1, r: 3); stroke(px + 5, y + 3, pw - 10, rowH - 5, Ink.moss, 0.9, r: 3) }
                 tile(String(w.prefix(1)).uppercased(), tx0, y + 9, 22, 27, size: 14, stone: true, shadow: false)
                 text(fit(w.uppercased(), tw0 - 30, UI.title, bold: true, serif: true), tx0 + 30, y + 4, tw0 - 30, 20, size: UI.title, weight: 800, color: Ink.ink, serif: true)
-                let k = kinds[lex.kind(w) ?? "X"] ?? kinds["X"]!
+                guard let k = kinds[lex.kind(w) ?? "X"] ?? kinds["X"] else { continue }
                 let n = charts[w] ?? 1
                 text(on ? "Starting landmark" : n >= 3 ? "\(k.name) · mastered, +40%" : "\(k.name) · charted \(n) of 3", tx0 + 30, y + 24, tw0 - 30, 15, size: UI.small, weight: on ? 800 : 500, color: on ? 0x3f5a1f : Ink.inkMute)
                 hit(px + 4, y, pw - 8, rowH, label: "word " + w) { [unowned self] in
@@ -1427,7 +1427,7 @@ final class App {
                 else if let k = kind, k != "-" { ghost = Stone(word: carried, c: cell.c, r: cell.r, kind: k); ghostBad = !ok }
                 else { tellTarget = cell; ghostBad = true }
             }
-            let k: Character = (kind == nil || kind == "-") ? "X" : kind!
+            let k: Character = kind == "-" ? "X" : kind ?? "X"
             if ghost == nil || ghostBad { floating = Stone(word: carried.isEmpty ? "?" : carried, c: 0, r: 0, kind: k) }
         } else if day, let p = pending, g.isOpen(p.c, p.r), let k = lex.kind(carried), k != "-", !asModifier {
             ghost = Stone(word: carried, c: p.c, r: p.r, kind: k)
@@ -1506,7 +1506,7 @@ final class App {
                 else { cols = [Signature.chain.colour] }
                 if cols.isEmpty { cols = [splash ? Ink.teal : Ink.amber] }
                 let sx = x1 + T / 2, sy = st == nil ? y1 + T / 2 : y1 + 6, ex = x2 + T / 2, ey = y2 + T / 2
-                let jag = st == nil || st!.has(.chain) ? 4.0 : 0.0
+                let jag = (st?.has(.chain) ?? true) ? 4.0 : 0.0
                 let segs = max(cols.count * 2, jag > 0 ? 4 : 1)
                 let lw = (st?.has(.pierce) ?? false) ? 3.5 : splash ? 3.0 : 2.0
                 let len = max(1, ((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy)).squareRoot())
@@ -1700,7 +1700,7 @@ final class App {
     private func hudTitle(_ g: Game) -> String { return "\(g.word.uppercased()) · \(difficultyName(g.tier)) · Night \(g.night)\(g.endless ? "" : " of \(NIGHTS)")" }
     /// What is in store: swatch, name and count for timber, ink and shells.
     private func storeCells(_ g: Game) -> [(UInt32, String, String)] {
-        return ["salt", "tar", "glass"].map { (App.resColour($0), App.resName($0).capitalized, "\(g.res[$0]!)") }
+        return ["salt", "tar", "glass"].map { (App.resColour($0), App.resName($0).capitalized, "\(g.res[$0] ?? 0)") }
     }
     /// The map's top-left corner: the menu key, and beside it one paper slip with the island's name over its stores.
     private func hudRect(_ g: Game) -> (Double, Double, Double, Double) {
@@ -1749,7 +1749,7 @@ final class App {
         let day = g.phase == .day
         let y = row1, bw = 58.0, h = UI.row1
         func kx(_ i: Int) -> Double { return blockX + Double(i) * (bw + UI.s1) }
-        let ink = g.res["tar"]!, timber = g.res["salt"]!, shells = g.res["glass"]!
+        let ink = g.res["tar"] ?? 0, timber = g.res["salt"] ?? 0, shells = g.res["glass"] ?? 0
         let rackFull = g.rackSize >= Game.maxRack
         button("Rack +2", kx(0), y, bw, h, style: day && !rackFull && timber >= g.rackCost ? 0 : 2, sub: rackFull ? "full" : "\(g.rackCost)", size: UI.label, swatch: rackFull ? nil : App.resColour("salt")) { [unowned self] in
             if g.buyRack() { self.refreshDay(); self.say("Your rack now holds \(g.rackSize) letters"); self.buzz(2) }
@@ -1801,7 +1801,7 @@ final class App {
             button("Keep this", cx + 12, cy + ch - 46, cw - 24, 34, size: UI.body, keep)
         }
         let by = cy + ch + UI.s3
-        let canRe = g.res["glass"]! >= g.rerollCost && Relic.allCases.count - g.relics.count > 3
+        let canRe = (g.res["glass"] ?? 0) >= g.rerollCost && Relic.allCases.count - g.relics.count > 3
         button("Three others", x + p, by, 160, 44, style: canRe ? 0 : 2, sub: g.rerollCost == 0 ? "free once a day" : "\(g.rerollCost)", swatch: g.rerollCost == 0 ? nil : App.resColour("glass")) { [unowned self] in
             if g.reroll() { self.buzz(1); self.keepRun() }
         }
@@ -1815,8 +1815,7 @@ final class App {
             return ("Free starting landmark", note.isEmpty ? "Drag it to the island" : note, note.isEmpty ? Ink.amber : noteCol)
         }
         if word.isEmpty {
-            if let s = selected, let st = g.stone(s.c, s.r) {
-                let k = kinds[st.kind] ?? kinds["X"]!
+            if let s = selected, let st = g.stone(s.c, s.r), let k = kinds[st.kind] ?? kinds["X"] {
                 let l2 = g.phase == .day && g.canMove(st.cell) ? "Set down today: drag it to move it" : "Its card is open on the map"
                 return ("\(st.word.uppercased()) · \(k.name)", note.isEmpty ? l2 : note, note.isEmpty ? Ink.mute : noteCol)
             }
@@ -1959,7 +1958,7 @@ final class App {
                 if self.engraving {
                     self.engraving = false
                     if g.engrave(ch) { self.refreshDay(); self.say("\(String(ch).uppercased()) is now \(Game.tierName[max(0, g.letterTier(ch) - 1)]): worth \(g.letterValue(ch)) in new words"); self.buzz(5) }
-                    else { self.say(g.tierCost(ch) == nil ? "That letter is already Diamond" : "\(Game.tierName[g.letterTier(ch)]) costs \(g.tierCost(ch)!) ink", bad: true) }
+                    else { self.say(g.tierCost(ch).map { "\(Game.tierName[g.letterTier(ch)]) costs \($0) ink" } ?? "That letter is already Diamond", bad: true) }
                     return
                 }
                 if let j = self.used.firstIndex(of: i) {
@@ -2055,9 +2054,8 @@ final class App {
         if st == nil, let k = lex.kind(w), k != "-" { st = Stone(word: w, c: -9, r: -9, kind: k, base: g.power(w)); c.preview = true }
         if let s = st {
             c.stone = s; c.title = s.word.uppercased()
-            let k = kinds[s.kind] ?? kinds["X"]!
             c.tag = "power \(s.power)"
-            row(kindColour(s.kind), k.name, k.trait)
+            if let k = kinds[s.kind] ?? kinds["X"] { row(kindColour(s.kind), k.name, k.trait) }
             for p in s.powers { row(p.colour, p.short, p.text) }
             for y in s.combos { row(y.colour, y.name, "combo: " + y.text) }
             if s.kin { row(0xffffff, "Kin", "a modifier that means what it means: half as much damage again") }
