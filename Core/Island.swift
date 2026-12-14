@@ -22,16 +22,52 @@ struct Lane {
 /// Tiles: "." open ground, "~" sea, "X" the blank (where gaps come from), "#" rock, "T" pines,
 /// "w" inland water, "=" bridge, "o" tar, "s" salt, "g" sea glass.
 struct Island {
-    var g: [[Character]]
+    /// The tiles, one row of characters for each row of the map. `tiles` and `codes` follow every change made to it.
+    var g: [[Character]] { didSet { follow() } }
     var lanes: [Lane]
     var paths: [[Cell]]
     var attempt: Int
     var tier: Int
+    /// The tiles of `g` once more, row after row in one list: as they stand, and as ASCII codes (`asciiCode`: 0 for a
+    /// tile that is not ASCII). A place `g` does not have (a short row) reads as sea.
+    private(set) var tiles: [Character]
+    private(set) var codes: [UInt8]
+
+    init(g: [[Character]], lanes: [Lane], paths: [[Cell]], attempt: Int, tier: Int) {
+        self.g = g; self.lanes = lanes; self.paths = paths; self.attempt = attempt; self.tier = tier
+        tiles = []; codes = []
+        follow()
+    }
+    /// An island from tiles already at hand as ASCII codes, row after row.
+    fileprivate init(codes: [UInt8], lanes: [Lane], paths: [[Cell]], attempt: Int, tier: Int) {
+        let chars = codes.map { Character(UnicodeScalar($0)) }
+        var rows: [[Character]] = []
+        for r in 0..<ROWS { rows.append(Array(chars[(r * COLS)..<((r + 1) * COLS)])) }
+        g = rows; tiles = chars; self.codes = codes
+        self.lanes = lanes; self.paths = paths; self.attempt = attempt; self.tier = tier
+    }
+    private mutating func follow() {
+        var chars = [Character](repeating: "~", count: COLS * ROWS)
+        var bytes = [UInt8](repeating: UInt8(ascii: "~"), count: COLS * ROWS)
+        for r in 0..<min(ROWS, g.count) {
+            let row = g[r]
+            for c in 0..<min(COLS, row.count) { chars[r * COLS + c] = row[c]; bytes[r * COLS + c] = asciiCode(row[c]) }
+        }
+        tiles = chars; codes = bytes
+    }
 
     func at(_ c: Int, _ r: Int) -> Character {
         if c < 0 || r < 0 || c >= COLS || r >= ROWS { return "~" }
-        return g[r][c]
+        return tiles[r * COLS + c]
     }
+}
+
+/// The ASCII code of a character that is a single ASCII letter or sign, and 0 for every other. None of the ten tile
+/// letters equals any other character (Linux/equiv_engine.swift tries every Unicode scalar), so for tiles the code
+/// answers what comparing the characters answered.
+func asciiCode(_ ch: Character) -> UInt8 {
+    let u = ch.utf8
+    return u.count == 1 ? u.first! : 0
 }
 
 private func smooth(_ t: Double) -> Double { return t * t * (3 - 2 * t) }
@@ -92,41 +128,43 @@ private func fallbackIsland(_ tier: Int) -> Island {
     return Island(g: g, lanes: lanes, paths: [[Cell(COLS - 3, 3), Cell(17, 5)], [Cell(COLS - 3, 8), Cell(17, 6)]], attempt: -1, tier: tier)
 }
 
-private func tryIsland(_ word: String, _ tier: Int, _ attempt: Int) -> Island? {
-    var rng = RNG(UInt64(fnv(word)) &+ UInt64(attempt) &* 7919)
-    var g = [[Character]](repeating: [Character](repeating: ".", count: COLS), count: ROWS)
-    let main: Character = rng.unit() < 0.5 ? "E" : "W"
-    var sides: [Character] = [main]
-    if tier >= 4 { sides.append(rng.unit() < 0.5 ? "N" : "S") }
-    if tier >= 8 { sides.append(main == "E" ? "W" : "E") }
-    let low = noiseField(&rng, 6, 4), mid = noiseField(&rng, 11, 6)
-    for r in 0..<ROWS {
-        for c in 0..<COLS {
-            var nx = (Double(c) + 0.5 - Double(COLS) / 2) / (Double(COLS) / 2)
-            var ny = (Double(r) + 0.5 - Double(ROWS) / 2) / (Double(ROWS) / 2)
-            if (nx > 0 && sides.contains("E")) || (nx < 0 && sides.contains("W")) { nx *= 0.25 }
-            if (ny > 0 && sides.contains("S")) || (ny < 0 && sides.contains("N")) { ny *= 0.25 }
-            let v = nx * nx * 0.9 + ny * ny * 0.9 + (low[r][c] - 0.5) * 0.6 + (mid[r][c] - 0.5) * 0.22
-            if v > 0.8 { g[r][c] = "~" }
-        }
-    }
-    let wobR = wobble(&rng, 4, ROWS), wobC = wobble(&rng, 7, COLS)
-    for r in 0..<ROWS {
-        for c in 0..<COLS {
-            if (sides.contains("E") && c >= COLS - 2 - wobR[r]) || (sides.contains("W") && c <= 1 + wobR[r])
-                || (sides.contains("N") && r <= wobC[c]) || (sides.contains("S") && r >= ROWS - 1 - wobC[c]) { g[r][c] = "X" }
-        }
-    }
-    func A(_ c: Int, _ r: Int) -> Character {
-        if c < 0 || r < 0 || c >= COLS || r >= ROWS { return "~" }
-        return g[r][c]
-    }
-    func free(_ c: Int, _ r: Int) -> Bool { return A(c, r) == "." }
-    var reserved = Set<Cell>()
-    let ngap = 1 + (tier + 1) / 3
+/// An island being drawn up: its tiles as ASCII codes row after row, the tiles kept clear around gates, and the dice.
+private struct Draft {
+    var g = [UInt8](repeating: UInt8(ascii: "."), count: COLS * ROWS)
+    var reserved = [Bool](repeating: false, count: COLS * ROWS)
+    var rng: RNG
+    let tier: Int
     var usedRiver = false
 
-    func barrier(_ vertical: Bool, _ pos: Int) {
+    func at(_ c: Int, _ r: Int) -> UInt8 {
+        if c < 0 || r < 0 || c >= COLS || r >= ROWS { return UInt8(ascii: "~") }
+        return g[r * COLS + c]
+    }
+    func free(_ c: Int, _ r: Int) -> Bool { return at(c, r) == UInt8(ascii: ".") }
+    func kept(_ c: Int, _ r: Int) -> Bool { return c >= 0 && r >= 0 && c < COLS && r < ROWS && reserved[r * COLS + c] }
+    func walk(_ c: Int, _ r: Int) -> Bool { let ch = at(c, r); return ch == UInt8(ascii: ".") || ch == UInt8(ascii: "=") }
+    func coastal(_ c: Int, _ r: Int) -> Bool {
+        return at(c + 1, r) == UInt8(ascii: "~") || at(c - 1, r) == UInt8(ascii: "~") || at(c, r + 1) == UInt8(ascii: "~") || at(c, r - 1) == UInt8(ascii: "~")
+    }
+    /// Open tiles not kept clear, row after row.
+    func cells() -> [Cell] {
+        var out: [Cell] = []
+        for r in 0..<ROWS { for c in 0..<COLS where g[r * COLS + c] == UInt8(ascii: ".") && !reserved[r * COLS + c] { out.append(Cell(c, r)) } }
+        return out
+    }
+    /// Of those, the ones away from sea and blank: not on the coast, and no sea or blank two steps off in any direction.
+    func inland() -> [Cell] {
+        return cells().filter { p in
+            if coastal(p.c, p.r) { return false }
+            for a in [-2, 0, 2] { for b in [-2, 0, 2] { let ch = at(p.c + a, p.r + b); if ch == UInt8(ascii: "~") || ch == UInt8(ascii: "X") { return false } } }
+            return true
+        }
+    }
+    /// And the ones on the coast.
+    func shore() -> [Cell] { return cells().filter { coastal($0.c, $0.r) } }
+
+    mutating func barrier(_ vertical: Bool, _ pos: Int) {
+        let ngap = 1 + (tier + 1) / 3
         let n = vertical ? ROWS : COLS
         var line: [Cell] = []
         var p = pos
@@ -150,139 +188,159 @@ private func tryIsland(_ word: String, _ tier: Int, _ attempt: Int) -> Island? {
             chunks.append(Array(idx[start..<(start + len)]))
             start += len
         }
-        var gates = Set<Int>()
+        var gate = [Bool](repeating: false, count: line.count + 1)
         for ch in chunks where !ch.isEmpty {
             let lo = ch.count / 4, hi = max(ch.count / 4 + 1, 3 * ch.count / 4)
             let gi = ch[rng.int(lo, hi)]
-            gates.insert(gi)
-            if !river && tier >= 5 && rng.unit() < 0.5 && idx.contains(gi + 1) { gates.insert(gi + 1) }
+            gate[gi] = true
+            if !river && tier >= 5 && rng.unit() < 0.5 && idx.contains(gi + 1) { gate[gi + 1] = true }
         }
-        var mats: [Character] = []
-        for _ in chunks { mats.append(rng.unit() < 0.6 ? "#" : "T") }
+        var mats: [UInt8] = []
+        for _ in chunks { mats.append(rng.unit() < 0.6 ? UInt8(ascii: "#") : UInt8(ascii: "T")) }
         for (ci, ch) in chunks.enumerated() {
             for i in ch {
                 let cell = line[i]
-                if gates.contains(i) {
-                    if river { g[cell.r][cell.c] = "=" }
-                    for a in -1...1 { for b in -1...1 { reserved.insert(Cell(cell.c + a, cell.r + b)) } }
+                if gate[i] {
+                    if river { g[cell.r * COLS + cell.c] = UInt8(ascii: "=") }
+                    for a in -1...1 { for b in -1...1 {
+                        let c = cell.c + a, r = cell.r + b
+                        if c >= 0 && r >= 0 && c < COLS && r < ROWS { reserved[r * COLS + c] = true }
+                    } }
                 } else {
-                    g[cell.r][cell.c] = river ? "w" : mats[ci]
+                    g[cell.r * COLS + cell.c] = river ? UInt8(ascii: "w") : mats[ci]
                 }
             }
         }
         if river {      // a bridge needs open ground at both ends
-            for i in gates {
+            // (the gates in any order: an end is only ever opened, and an opened end is left alone)
+            for i in line.indices where gate[i] {
                 let cell = line[i]
                 let ends: [(Int, Int)] = vertical ? [(-1, 0), (1, 0)] : [(0, -1), (0, 1)]
                 for (a, b) in ends {
-                    let ch = A(cell.c + a, cell.r + b)
-                    if ch == "#" || ch == "T" || ch == "w" { g[cell.r + b][cell.c + a] = "." }
+                    let ch = at(cell.c + a, cell.r + b)
+                    if ch == UInt8(ascii: "#") || ch == UInt8(ascii: "T") || ch == UInt8(ascii: "w") { g[(cell.r + b) * COLS + cell.c + a] = UInt8(ascii: ".") }
                 }
             }
         }
     }
-    if main == "E" {
-        barrier(true, Int(Double(COLS) * 0.68))
-        if tier >= 2 { barrier(true, Int(Double(COLS) * 0.36)) }
-    } else {
-        barrier(true, Int(Double(COLS) * 0.32))
-        if tier >= 2 { barrier(true, Int(Double(COLS) * 0.64)) }
-    }
-    if sides.contains("N") { barrier(false, Int(Double(ROWS) * 0.36)) }
-    if sides.contains("S") { barrier(false, Int(Double(ROWS) * 0.62)) }
 
-    func cells() -> [Cell] {
-        var out: [Cell] = []
-        for r in 0..<ROWS { for c in 0..<COLS where g[r][c] == "." && !reserved.contains(Cell(c, r)) { out.append(Cell(c, r)) } }
-        return out
-    }
-    func coastal(_ c: Int, _ r: Int) -> Bool {
-        for (a, b) in fourWays where A(c + a, r + b) == "~" { return true }
-        return false
-    }
-    // loose rocks and copses for cover and variety
-    for _ in 0..<(4 + tier / 2) {
-        let cs = cells()
-        if cs.isEmpty { break }
-        let o = cs[rng.int(cs.count)]
-        let m: Character = rng.unit() < 0.55 ? "#" : "T"
-        let shape: [(Int, Int)] = [(0, 0), (1, 0), (0, 1), (1, 1), (-1, 0)]
-        let n = rng.int(1, m == "#" ? 4 : 5)
-        for (a, b) in shape.prefix(n) where free(o.c + a, o.r + b) && !reserved.contains(Cell(o.c + a, o.r + b)) {
-            g[o.r + b][o.c + a] = m
-        }
-    }
-    func grow(_ ch: Character, _ startCell: Cell, _ n: Int) {
+    /// A patch of one resource, spreading from a tile to its neighbours as the dice choose.
+    mutating func grow(_ ch: UInt8, _ startCell: Cell, _ n: Int) {
         var todo = [startCell]
         var placed = 0
         while !todo.isEmpty && placed < n {
             let p = todo.remove(at: rng.int(todo.count))
-            if free(p.c, p.r) && !reserved.contains(p) {
-                g[p.r][p.c] = ch
+            if free(p.c, p.r) && !kept(p.c, p.r) {
+                g[p.r * COLS + p.c] = ch
                 placed += 1
                 todo += [Cell(p.c + 1, p.r), Cell(p.c - 1, p.r), Cell(p.c, p.r + 1), Cell(p.c, p.r - 1)]
             }
         }
     }
-    let size = max(2, 6 - tier / 2)
-    let inland = cells().filter { p in
-        if coastal(p.c, p.r) { return false }
-        for a in [-2, 0, 2] { for b in [-2, 0, 2] { let ch = A(p.c + a, p.r + b); if ch == "~" || ch == "X" { return false } } }
-        return true
+}
+
+private func tryIsland(_ word: String, _ tier: Int, _ attempt: Int) -> Island? {
+    var d = Draft(rng: RNG(UInt64(fnv(word)) &+ UInt64(attempt) &* 7919), tier: tier)
+    let main: Character = d.rng.unit() < 0.5 ? "E" : "W"
+    var sides: [Character] = [main]
+    if tier >= 4 { sides.append(d.rng.unit() < 0.5 ? "N" : "S") }
+    if tier >= 8 { sides.append(main == "E" ? "W" : "E") }
+    let east = sides.contains("E"), west = sides.contains("W"), north = sides.contains("N"), south = sides.contains("S")
+    let low = noiseField(&d.rng, 6, 4), mid = noiseField(&d.rng, 11, 6)
+    for r in 0..<ROWS {
+        for c in 0..<COLS {
+            var nx = (Double(c) + 0.5 - Double(COLS) / 2) / (Double(COLS) / 2)
+            var ny = (Double(r) + 0.5 - Double(ROWS) / 2) / (Double(ROWS) / 2)
+            if (nx > 0 && east) || (nx < 0 && west) { nx *= 0.25 }
+            if (ny > 0 && south) || (ny < 0 && north) { ny *= 0.25 }
+            let v = nx * nx * 0.9 + ny * ny * 0.9 + (low[r][c] - 0.5) * 0.6 + (mid[r][c] - 0.5) * 0.22
+            if v > 0.8 { d.g[r * COLS + c] = UInt8(ascii: "~") }
+        }
     }
-    if !inland.isEmpty { grow("o", inland[rng.int(inland.count)], size) }
-    var shore = cells().filter { coastal($0.c, $0.r) }
-    if !shore.isEmpty { grow("s", shore[rng.int(shore.count)], size) }
-    shore = cells().filter { coastal($0.c, $0.r) }
-    if !shore.isEmpty { grow("g", shore[rng.int(shore.count)], max(2, size - 1)) }
+    let wobR = wobble(&d.rng, 4, ROWS), wobC = wobble(&d.rng, 7, COLS)
+    for r in 0..<ROWS {
+        for c in 0..<COLS {
+            if (east && c >= COLS - 2 - wobR[r]) || (west && c <= 1 + wobR[r])
+                || (north && r <= wobC[c]) || (south && r >= ROWS - 1 - wobC[c]) { d.g[r * COLS + c] = UInt8(ascii: "X") }
+        }
+    }
+    if main == "E" {
+        d.barrier(true, Int(Double(COLS) * 0.68))
+        if tier >= 2 { d.barrier(true, Int(Double(COLS) * 0.36)) }
+    } else {
+        d.barrier(true, Int(Double(COLS) * 0.32))
+        if tier >= 2 { d.barrier(true, Int(Double(COLS) * 0.64)) }
+    }
+    if north { d.barrier(false, Int(Double(ROWS) * 0.36)) }
+    if south { d.barrier(false, Int(Double(ROWS) * 0.62)) }
+
+    // loose rocks and copses for cover and variety
+    for _ in 0..<(4 + tier / 2) {
+        let cs = d.cells()
+        if cs.isEmpty { break }
+        let o = cs[d.rng.int(cs.count)]
+        let rock = d.rng.unit() < 0.55
+        let shape: [(Int, Int)] = [(0, 0), (1, 0), (0, 1), (1, 1), (-1, 0)]
+        let n = d.rng.int(1, rock ? 4 : 5)
+        for (a, b) in shape.prefix(n) where d.free(o.c + a, o.r + b) && !d.kept(o.c + a, o.r + b) {
+            d.g[(o.r + b) * COLS + o.c + a] = rock ? UInt8(ascii: "#") : UInt8(ascii: "T")
+        }
+    }
+    let size = max(2, 6 - tier / 2)
+    let inland = d.inland()
+    if !inland.isEmpty { let at = inland[d.rng.int(inland.count)]; d.grow(UInt8(ascii: "o"), at, size) }
+    var shore = d.shore()
+    if !shore.isEmpty { let at = shore[d.rng.int(shore.count)]; d.grow(UInt8(ascii: "s"), at, size) }
+    shore = d.shore()
+    if !shore.isEmpty { let at = shore[d.rng.int(shore.count)]; d.grow(UInt8(ascii: "g"), at, max(2, size - 1)) }
 
     // check it plays: one connected island, and every lane opens onto it
-    func walk(_ c: Int, _ r: Int) -> Bool { let ch = A(c, r); return ch == "." || ch == "=" }
+    let t = d       // the tiles are settled; from here they are only read
     var ground: [Cell] = []
-    for r in 0..<ROWS { for c in 0..<COLS where walk(c, r) { ground.append(Cell(c, r)) } }
-    var visited = Set<Cell>()
+    for r in 0..<ROWS { for c in 0..<COLS where t.walk(c, r) { ground.append(Cell(c, r)) } }
+    var visited = [Bool](repeating: false, count: COLS * ROWS)
     var best: [Cell] = []
-    for p in ground where !visited.contains(p) {
+    for p in ground where !visited[p.r * COLS + p.c] {
         var stack = [p]
         var cur = [p]
-        visited.insert(p)
+        visited[p.r * COLS + p.c] = true
         while let q = stack.popLast() {
             for (a, b) in fourWays {
                 let n = Cell(q.c + a, q.r + b)
-                if walk(n.c, n.r) && !visited.contains(n) { visited.insert(n); stack.append(n); cur.append(n) }
+                if t.walk(n.c, n.r) && !visited[n.r * COLS + n.c] { visited[n.r * COLS + n.c] = true; stack.append(n); cur.append(n) }
             }
         }
         if cur.count > best.count { best = cur }
     }
-    let seen = Set(best)
     let spawn = best.filter { p in
-        if g[p.r][p.c] != "." { return false }
-        for (a, b) in fourWays where A(p.c + a, p.r + b) == "X" { return true }
-        return false
+        if t.g[p.r * COLS + p.c] != UInt8(ascii: ".") { return false }
+        return t.at(p.c + 1, p.r) == UInt8(ascii: "X") || t.at(p.c - 1, p.r) == UInt8(ascii: "X") || t.at(p.c, p.r + 1) == UInt8(ascii: "X") || t.at(p.c, p.r - 1) == UInt8(ascii: "X")
     }
-    if spawn.count < 4 || ground.count < 150 || Double(seen.count) < 0.88 * Double(ground.count) { return nil }
+    // (no tile is in `best` twice, so it counts the tiles of the largest piece)
+    if spawn.count < 4 || ground.count < 150 || Double(best.count) < 0.88 * Double(ground.count) { return nil }
     // need some room to build, and all three resources reachable
     var haveO = false, haveS = false, haveG = false
     for p in best {
         for (a, b) in fourWays {
-            let ch = A(p.c + a, p.r + b)
-            if ch == "o" { haveO = true } else if ch == "s" { haveS = true } else if ch == "g" { haveG = true }
+            let ch = t.at(p.c + a, p.r + b)
+            if ch == UInt8(ascii: "o") { haveO = true } else if ch == UInt8(ascii: "s") { haveS = true } else if ch == UInt8(ascii: "g") { haveG = true }
         }
     }
     if !(haveO && haveS && haveG) { return nil }
 
     // lanes: runs of open tiles along the blank edge
     var runs: [[Cell]] = []
-    var left = Set(spawn)
+    var left = [Bool](repeating: false, count: COLS * ROWS)
+    for p in spawn { left[p.r * COLS + p.c] = true }
     let order = spawn.sorted { ($0.c, $0.r) < ($1.c, $1.r) }
-    for s in order where left.contains(s) {
-        left.remove(s)
+    for s in order where left[s.r * COLS + s.c] {
+        left[s.r * COLS + s.c] = false
         var stack = [s]
         var run = [s]
         while let q = stack.popLast() {
             for a in -1...1 { for b in -1...1 {
                 let n = Cell(q.c + a, q.r + b)
-                if left.contains(n) { left.remove(n); stack.append(n); run.append(n) }
+                if n.c >= 0 && n.r >= 0 && n.c < COLS && n.r < ROWS && left[n.r * COLS + n.c] { left[n.r * COLS + n.c] = false; stack.append(n); run.append(n) }
             } }
         }
         runs.append(run.sorted { ($0.c, $0.r) < ($1.c, $1.r) })
@@ -309,15 +367,17 @@ private func tryIsland(_ word: String, _ tier: Int, _ attempt: Int) -> Island? {
         let d = (Double(p.c) - cx) * (Double(p.c) - cx) + (Double(p.r) - cy) * (Double(p.r) - cy)
         if d < bd { bd = d; target = p }
     }
-    var par: [Cell: Cell] = [:]
-    var known: Set<Cell> = [target]
+    // from every walkable tile, the next tile on a shortest way to the middle (-1: the middle itself, or no way)
+    var par = [Int](repeating: -1, count: COLS * ROWS)
+    var known = [Bool](repeating: false, count: COLS * ROWS)
+    known[target.r * COLS + target.c] = true
     var queue = [target]
     var head = 0
     while head < queue.count {
         let cur = queue[head]; head += 1
         for (a, b) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
             let n = Cell(cur.c + a, cur.r + b)
-            if walk(n.c, n.r) && !known.contains(n) { known.insert(n); par[n] = cur; queue.append(n) }
+            if t.walk(n.c, n.r) && !known[n.r * COLS + n.c] { known[n.r * COLS + n.c] = true; par[n.r * COLS + n.c] = cur.r * COLS + cur.c; queue.append(n) }
         }
     }
     var lanes: [Lane] = []
@@ -335,11 +395,11 @@ private func tryIsland(_ word: String, _ tier: Int, _ attempt: Int) -> Island? {
         let share = (Double(total) * Double(run.count) / Double(totLen)).rounded(.toNearestOrEven)
         lanes.append(Lane(c: m.c, r: m.r, side: side, count: max(3, Int(share))))
         var path: [Cell] = []
-        var cur: Cell? = m
-        while let c0 = cur, known.contains(c0) { path.append(c0); cur = par[c0] }
+        var cur = m.r * COLS + m.c
+        while cur >= 0 && known[cur] { path.append(Cell(cur % COLS, cur / COLS)); cur = par[cur] }
         paths.append(path)
     }
     if lanes.count < want { return nil }
     for p in paths where p.count < 6 { return nil }
-    return Island(g: g, lanes: lanes, paths: paths, attempt: attempt, tier: tier)
+    return Island(codes: t.g, lanes: lanes, paths: paths, attempt: attempt, tier: tier)
 }
