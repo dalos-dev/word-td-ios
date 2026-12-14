@@ -155,15 +155,6 @@ final class Gap {
     }
 }
 
-/// The ASCII code of a character that is a single ASCII letter or sign, and 0 for every other. None of the ten tile
-/// letters equals any other character (Linux/equiv_engine.swift tries every Unicode scalar), so for tiles the code
-/// answers what comparing the characters answered.
-func asciiCode(_ ch: Character) -> UInt8 {
-    let u = ch.unicodeScalars
-    guard let f = u.first, f.value < 128, u.index(after: u.startIndex) == u.endIndex else { return 0 }
-    return UInt8(f.value)
-}
-
 private extension Signature {
     /// The power's own bit in `Stone.powerBits`.
     @inline(__always) var bit: UInt32 {
@@ -231,13 +222,11 @@ final class Game {
     let lex: Lexicon
     let word: String
     let tier: Int
-    /// The map. Every change of a tile, from here or from outside, goes through this property, so the two flat copies
-    /// kept beside it always hold the island's own tiles.
-    var island: Island { didSet { readTiles() } }
-    /// The tiles of `island.g`, row after row: each as it stands, and each as its ASCII code (0 for a tile that is not ASCII;
-    /// no such character equals one of the ten tile letters, so asking the code is asking the tile).
-    private var tileChars: [Character] = []
-    private var tileCodes: [UInt8] = []
+    /// The map. Its two flat lists of tiles are held here as well (the same lists, not copies), because a list of the
+    /// game's own is read without the island being taken out of the game each time.
+    var island: Island { didSet { tiles = island.tiles; codes = island.codes } }
+    private var tiles: [Character] = []
+    private var codes: [UInt8] = []
     var rng: RNG
     private(set) var stones: [Stone] = []
     /// The landmark standing on each tile of the map, row after row. Landmarks stand only on the map: `place` and `move`
@@ -301,23 +290,13 @@ final class Game {
         self.island = generateIsland(self.word)
         self.rng = RNG(UInt64(fnv(self.word)) &* 31 &+ seed)
         self.freeStones = loadout
-        readTiles()
+        tiles = island.tiles; codes = island.codes
         self.rack = draw()
-    }
-    private func readTiles() {
-        var chars = [Character](repeating: "~", count: COLS * ROWS)
-        var codes = [UInt8](repeating: UInt8(ascii: "~"), count: COLS * ROWS)
-        let g = island.g
-        for r in 0..<min(ROWS, g.count) {
-            let row = g[r]
-            for c in 0..<min(COLS, row.count) { chars[r * COLS + c] = row[c]; codes[r * COLS + c] = asciiCode(row[c]) }
-        }
-        tileChars = chars; tileCodes = codes
     }
     /// The ASCII code of a tile; beyond the map lies sea, as for `at`.
     private func code(_ c: Int, _ r: Int) -> UInt8 {
         if c < 0 || r < 0 || c >= COLS || r >= ROWS { return UInt8(ascii: "~") }
-        return tileCodes[r * COLS + c]
+        return codes[r * COLS + c]
     }
     private func stoneOn(_ c: Int, _ r: Int) -> Stone? {
         if c < 0 || r < 0 || c >= COLS || r >= ROWS { return nil }
@@ -547,7 +526,7 @@ final class Game {
     }
     func at(_ c: Int, _ r: Int) -> Character {
         if c < 0 || r < 0 || c >= COLS || r >= ROWS { return "~" }
-        return tileChars[r * COLS + c]
+        return tiles[r * COLS + c]
     }
     func stone(_ c: Int, _ r: Int) -> Stone? { return stoneOn(c, r) }
     func isOpen(_ c: Int, _ r: Int) -> Bool { return code(c, r) == UInt8(ascii: ".") && stoneOn(c, r) == nil }
@@ -748,9 +727,9 @@ final class Game {
               let rackS = o["rack"] as? String, let grid = o["grid"] as? [String], grid.count == ROWS,
               let st = o["stones"] as? [[String: Any]] else { return nil }
         let g = Game(lex: lex, word: word)
-        var isl = g.island
-        for (r, row) in grid.enumerated() { let chars = Array(row); if chars.count != COLS { return nil }; isl.g[r] = chars }
-        g.island = isl
+        var rows = g.island.g
+        for (r, row) in grid.enumerated() { let chars = Array(row); if chars.count != COLS { return nil }; rows[r] = chars }
+        g.island.g = rows
         g.night = night
         g.rackSize = min(Game.handCap, max(7, o["rackSize"] as? Int ?? 8))
         g.relics = (o["relics"] as? [String] ?? []).compactMap { Relic(rawValue: $0) }
@@ -833,7 +812,7 @@ final class Game {
     /// order a breadth-first search from the landmarks reaches them. Each tile of the map is looked at a fixed number of
     /// times: once from each landmark beside it, and once from each neighbour that has a way.
     private func distances() -> (steps: [Int], reached: [Int]) {
-        let codes = tileCodes, grid = stoneGrid
+        let codes = self.codes, grid = stoneGrid
         var ghost = -1
         if let g = ghostStone, g.c >= 0, g.r >= 0, g.c < COLS, g.r < ROWS { ghost = g.r * COLS + g.c }
         var steps = [Int](repeating: -1, count: COLS * ROWS)

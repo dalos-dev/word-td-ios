@@ -2108,10 +2108,65 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
     talentExtraSlot = false
 }
 
+/// The ten tile letters equal no other character, so a tile's ASCII code answers what comparing characters answered:
+/// tried for every Unicode scalar. (A character of several scalars never equals a single ASCII one: canonical
+/// decomposition does not make a text shorter. That part is reasoned, not run.)
+private func eqTileCodes() -> Int {
+    var cases = 0, different = 0
+    var others: [String] = []
+    let tiles = Array(".~X#Tw=osg".utf8)
+    let ascii = (0..<128).map { Character(UnicodeScalar(UInt8($0))) }
+    for v in UInt32(0)...UInt32(0x10FFFF) {
+        guard let u = UnicodeScalar(v) else { continue }
+        let ch = Character(u), code = asciiCode(ch)
+        for t in tiles { cases += 1; if (ch == ascii[Int(t)]) != (code == t) { different += 1 } }
+        // for the record: which ASCII characters do have an equal that is not ASCII
+        if v >= 128 { for a in 0..<128 where ch == ascii[a] { others.append("U+" + String(v, radix: 16, uppercase: true) + " = \"\(ascii[a])\"") } }
+        else if code != UInt8(v) { different += 1 }
+    }
+    print("tile codes: every Unicode scalar against the ten tile letters: cases \(cases), different \(different)")
+    print("  characters that are not ASCII and equal an ASCII one (none of them a tile letter):", others.joined(separator: ", "))
+    return different
+}
+
+/// Island generation, old against new, for every stone word and a few other strings.
+private func eqIslands(_ lex: Lexicon) -> Int {
+    var cases = 0, different = 0, fallbacks = 0
+    var attempts = 0
+    var first: [String] = []
+    for w in lex.stoneWords + ["", "a", "OAK", "Zephyr", "not a word", "été", "x1", "zzzzzzzzzzzzzzzzzzzz"] {
+        let a = refGenerateIsland(w), b = generateIsland(w)
+        cases += 1
+        attempts += a.attempt
+        if a.attempt < 0 { fallbacks += 1 }
+        var same = a.g == b.g && a.attempt == b.attempt && a.tier == b.tier && a.paths == b.paths && a.lanes.count == b.lanes.count
+        if same { for (x, y) in zip(a.lanes, b.lanes) where x.c != y.c || x.r != y.r || x.side != y.side || x.count != y.count { same = false } }
+        if same {
+            for r in -1...ROWS { for c in -1...COLS where a.at(c, r) != b.at(c, r) { same = false } }
+            // the flat copies say what the rows say
+            for r in 0..<ROWS { for c in 0..<COLS where b.tiles[r * COLS + c] != b.g[r][c] || b.codes[r * COLS + c] != asciiCode(b.g[r][c]) { same = false } }
+        }
+        if same && cases % 97 == 0 {
+            // and they follow a tile changed afterwards
+            var m = b, n = a
+            let r = cases % ROWS, c = cases % COLS
+            let ch: Character = ["#", ".", "é", "X"][cases % 4]
+            m.g[r][c] = ch; n.g[r][c] = ch
+            for rr in 0..<ROWS { for cc in 0..<COLS where m.at(cc, rr) != n.at(cc, rr) || m.codes[rr * COLS + cc] != asciiCode(n.g[rr][cc]) { same = false } }
+        }
+        if !same { different += 1; if first.count < 5 { first.append(w) } }
+    }
+    print("islands: every stone word and 8 other strings, old generator against new (tiles, lanes, paths, attempt, tier, at): cases \(cases), different \(different)" + (first.isEmpty ? "" : " first: \(first)"))
+    print("  attempts beyond the first, in all: \(attempts); fallback islands: \(fallbacks)")
+    return different
+}
+
 func equivEngine() {
     let lex = loadLex()
     let L = EqLists(lex)
     let env = ProcessInfo.processInfo.environment
+    var before = 0
+    if env["EQUIV_SKIP_ISLANDS"] != "1" { before = eqTileCodes() + eqIslands(lex) }
     let games = Int(env["EQUIV_GAMES"] ?? "") ?? 2000, from = Int(env["EQUIV_FROM"] ?? "") ?? 0
     print("hashing:", env["SWIFT_DETERMINISTIC_HASHING"] == "1" ? "deterministic" : "seeded per process", " a dictionary's order here:", ["tar": 1, "salt": 2, "glass": 3, "ink": 4, "shell": 5].keys.joined(separator: " "))
     var st = EqStats()
@@ -2134,5 +2189,5 @@ func equivEngine() {
     var c1 = EqStats(), c2 = EqStats()
     for gi in 0..<8 { eqPlay(gi, L, &c1, control: 1); eqPlay(gi, L, &c2, control: 2) }
     print("controls: one glass added to the new engine's stores, games \(c1.games), seen to differ \(c1.gamesDifferent); one point of health added to its first erasure, games \(c2.games), seen to differ \(c2.gamesDifferent)")
-    if st.different != 0 || st.unknown != 0 || c1.gamesDifferent != c1.games || c2.gamesDifferent == 0 { print("EQUIV FAILED"); exit(1) }
+    if before != 0 || st.different != 0 || st.unknown != 0 || c1.gamesDifferent != c1.games || c2.gamesDifferent == 0 { print("EQUIV FAILED"); exit(1) }
 }
