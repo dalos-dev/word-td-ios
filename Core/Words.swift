@@ -54,8 +54,6 @@ func wordTier(_ w: String) -> Int {
     return t
 }
 
-let romans = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
-
 /// Kind letters: B plant, H animal, W made thing, N substance, S weather or event, K person, T body or shape,
 /// R place or object, D idea, X unknown. "-" marks a word that can only be a telling.
 struct KindInfo {
