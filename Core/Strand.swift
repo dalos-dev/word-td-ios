@@ -249,42 +249,61 @@ final class Strand {
         return RGB(Int(Double(s.r) * (1 - k) + Double(base.r) * k), Int(Double(s.g) * (1 - k) + Double(base.g) * k), Int(Double(s.b) * (1 - k) + Double(base.b) * k))
     }
 
+    /// One opaque pixel as the four bytes r, g, b, 255 of a picture, to be stored in one go.
+    private static func pixelWord(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> UInt32 {
+        return (UInt32(r) | UInt32(g) << 8 | UInt32(b) << 16 | 0xff00_0000).littleEndian
+    }
+
     /// The whole strand as an image.
     func render(kept: Set<String>) -> Canvas {
         let W = Strand.W, H = Strand.H
-        let cv = Canvas(W, H, fill: RGB(0x3a5967))
-        for i in 0..<words.count where pixelOf[i] >= 0 {
-            let p = Int(pixelOf[i])
-            cv.set(p % W, p / W, colour(i, kept: false))
-        }
-        // kept grains, each with a faint spill onto its neighbours so a single grain can be found
+        // `Canvas(clear:)` only allocates and zeroes; every pixel is written below, straight into the buffer
+        let cv = Canvas(clear: W, H)
+        cv.alpha = false
+        var mine: [(Int, RGB)] = []                                // the kept words on the chart, in the set's order
         for w in kept {
             guard let i = index(of: w), pixelOf[i] >= 0 else { continue }
-            let p = Int(pixelOf[i]), x = p % W, y = p / W
-            let c = colour(i, kept: true)
-            for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let o = cv.get(x + a, y + b)
-                cv.set(x + a, y + b, RGB((Int(o.r) * 3 + Int(c.r) * 2) / 5, (Int(o.g) * 3 + Int(c.g) * 2) / 5, (Int(o.b) * 3 + Int(c.b) * 2) / 5))
+            mine.append((Int(pixelOf[i]), colour(i, kept: true)))
+        }
+        let water = Strand.water.map { Strand.pixelWord($0.r, $0.g, $0.b) }
+        cv.px.withUnsafeMutableBytes { raw in
+            let px = raw.bindMemory(to: UInt32.self)
+            px.initialize(repeating: Strand.pixelWord(0x3a, 0x59, 0x67))
+            pixelOf.withUnsafeBufferPointer { pixelOf in
+                tiers.withUnsafeBufferPointer { tiers in
+                    water.withUnsafeBufferPointer { water in
+                        for i in 0..<pixelOf.count where pixelOf[i] >= 0 { px[Int(pixelOf[i])] = water[Int(tiers[i])] }
+                    }
+                }
             }
+            // kept grains, each with a faint spill onto its neighbours so a single grain can be found
+            for (p, c) in mine {
+                let x = p % W, y = p / W
+                for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] where x + a >= 0 && x + a < W && y + b >= 0 && y + b < H {
+                    let at = (p + b * W + a) * 4
+                    raw[at] = UInt8((Int(raw[at]) * 3 + Int(c.r) * 2) / 5)
+                    raw[at + 1] = UInt8((Int(raw[at + 1]) * 3 + Int(c.g) * 2) / 5)
+                    raw[at + 2] = UInt8((Int(raw[at + 2]) * 3 + Int(c.b) * 2) / 5)
+                }
+            }
+            for (p, c) in mine { px[p] = Strand.pixelWord(c.r, c.g, c.b) }
+            // the home island
+            let cx = Strand.CX, cy = Strand.CY, r0 = Int(Strand.R0)
+            func disc(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RGB) {
+                let mx = Double(x0 + x1) / 2, my = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2 + 0.5, ry = Double(y1 - y0) / 2 + 0.5
+                let word = Strand.pixelWord(c.r, c.g, c.b)
+                for y in max(0, y0)...min(H - 1, y1) { for x in max(0, x0)...min(W - 1, x1) {
+                    let dx = (Double(x) - mx) / rx, dy = (Double(y) - my) / ry
+                    if dx * dx + dy * dy <= 1 { px[y * W + x] = word }
+                } }
+            }
+            disc(cx - r0 - 1, cy - r0 - 1, cx + r0, cy + r0, RGB(236, 219, 166))
+            disc(cx - r0 + 3, cy - r0 + 3, cx + r0 - 4, cy + r0 - 4, RGB(139, 145, 99))
+            disc(cx - r0 + 6, cy - r0 + 5, cx + r0 - 9, cy + r0 - 10, RGB(151, 158, 108))
+            disc(cx - 8, cy + 3, cx + 9, cy + 10, RGB(89, 103, 119))
         }
-        for w in kept {
-            guard let i = index(of: w), pixelOf[i] >= 0 else { continue }
-            let p = Int(pixelOf[i])
-            cv.set(p % W, p / W, colour(i, kept: true))
-        }
-        // the home island and its light
-        let cx = Strand.CX, cy = Strand.CY, r0 = Int(Strand.R0)
-        func disc(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RGB) {
-            let mx = Double(x0 + x1) / 2, my = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2 + 0.5, ry = Double(y1 - y0) / 2 + 0.5
-            for y in y0...y1 { for x in x0...x1 {
-                let dx = (Double(x) - mx) / rx, dy = (Double(y) - my) / ry
-                if dx * dx + dy * dy <= 1 { cv.set(x, y, c) }
-            } }
-        }
-        disc(cx - r0 - 1, cy - r0 - 1, cx + r0, cy + r0, RGB(236, 219, 166))
-        disc(cx - r0 + 3, cy - r0 + 3, cx + r0 - 4, cy + r0 - 4, RGB(139, 145, 99))
-        disc(cx - r0 + 6, cy - r0 + 5, cx + r0 - 9, cy + r0 - 10, RGB(151, 158, 108))
-        disc(cx - 8, cy + 3, cx + 9, cy + 10, RGB(89, 103, 119))
+        // and its light
+        let cx = Strand.CX, cy = Strand.CY
         for j in 0..<20 {
             let hw = 4 - j / 8
             let col = (j / 5) % 2 == 1 ? RGB(184, 64, 47) : RGB(239, 230, 204)
@@ -299,32 +318,60 @@ final class Strand {
 
     /// Part of the chart, magnified: `zoom` screen pixels to each word, centred on (cx, cy). Past 6x each word's cell is ruled off.
     func view(from cv: Canvas, cx: Double, cy: Double, zoom: Double, w: Int, h: Int) -> Canvas {
-        let out = Canvas(w, h, fill: RGB(0x3a5967))
+        // `Canvas(clear:)` only allocates and zeroes; every pixel is written below, straight into the buffer
+        let out = Canvas(clear: w, h)
+        out.alpha = false
         let x0 = cx - Double(w) / 2 / zoom, y0 = cy - Double(h) / 2 / zoom
         let ruled = zoom >= 6
-        var sxs = [Int](repeating: -1, count: w)
-        var edge = [Bool](repeating: false, count: w)
+        // A column shows one source column (or none), plain or darkened, whatever the row. Neighbouring columns that
+        // show the same source column form a run; a source row is read once per run into `shown`: slot 0 the sea,
+        // then each run's pixel plain, then each run's pixel darkened. A row is then one lookup per pixel.
+        let plainSlot = Strand.scratch(w, Int32(0)), ruledSlot = Strand.scratch(w, Int32(0))    // per column: slot on a plain row, on a ruled row
+        let runSource = Strand.scratch(w, of: Int.self)                                         // per run: byte offset of its source column
+        defer { plainSlot.deallocate(); ruledSlot.deallocate(); runSource.deallocate() }
+        var runs = 0, lastIx = -1
         for x in 0..<w {
             let fx = x0 + Double(x) / zoom
             let ix = Int(fx.rounded(.down))
-            sxs[x] = ix >= 0 && ix < cv.w ? ix : -1
-            edge[x] = ruled && (fx - fx.rounded(.down)) * zoom < 1
+            if ix < 0 || ix >= cv.w { lastIx = -1; continue }
+            if ix != lastIx { runSource[runs] = ix * 4; runs += 1; lastIx = ix }
+            plainSlot[x] = Int32(runs); ruledSlot[x] = Int32(runs)                               // for now: the run's number, from 1
         }
-        for y in 0..<h {
-            let fy = y0 + Double(y) / zoom
-            let iy = Int(fy.rounded(.down))
-            if iy < 0 || iy >= cv.h { continue }
-            let rowEdge = ruled && (fy - fy.rounded(.down)) * zoom < 1
-            var o = y * w * 4
-            for x in 0..<w {
-                let ix = sxs[x]
-                if ix >= 0 {
-                    let i = (iy * cv.w + ix) * 4
-                    if rowEdge || edge[x] {
-                        out.px[o] = UInt8(Int(cv.px[i]) * 9 / 10); out.px[o + 1] = UInt8(Int(cv.px[i + 1]) * 9 / 10); out.px[o + 2] = UInt8(Int(cv.px[i + 2]) * 9 / 10)
-                    } else { out.px[o] = cv.px[i]; out.px[o + 1] = cv.px[i + 1]; out.px[o + 2] = cv.px[i + 2] }
+        for x in 0..<w where plainSlot[x] > 0 {
+            let fx = x0 + Double(x) / zoom
+            ruledSlot[x] += Int32(runs)
+            if ruled && (fx - fx.rounded(.down)) * zoom < 1 { plainSlot[x] += Int32(runs) }
+        }
+        let sea = Strand.pixelWord(0x3a, 0x59, 0x67)
+        let shown = Strand.scratch(1 + 2 * runs, sea)
+        defer { shown.deallocate() }
+        out.px.withUnsafeMutableBytes { raw in
+            cv.px.withUnsafeBytes { src in
+                let px = raw.bindMemory(to: UInt32.self)
+                var shownRow = -1, lastRow = -1, lastRowEdge = false
+                for y in 0..<h {
+                    let fy = y0 + Double(y) / zoom
+                    let iy = Int(fy.rounded(.down))
+                    let row = UnsafeMutableBufferPointer(rebasing: px[(y * w)..<((y + 1) * w)])
+                    if iy < 0 || iy >= cv.h { row.initialize(repeating: sea); lastRow = -1; continue }
+                    let rowEdge = ruled && (fy - fy.rounded(.down)) * zoom < 1
+                    if iy == lastRow && rowEdge == lastRowEdge {                                  // the row above is this row
+                        row.baseAddress!.initialize(from: row.baseAddress! - w, count: w)
+                        continue
+                    }
+                    if iy != shownRow {
+                        shownRow = iy
+                        let line = iy * cv.w * 4
+                        for r in 0..<runs {
+                            let i = line + runSource[r]
+                            shown[1 + r] = Strand.pixelWord(src[i], src[i + 1], src[i + 2])
+                            if ruled { shown[1 + runs + r] = Strand.pixelWord(UInt8(Int(src[i]) * 9 / 10), UInt8(Int(src[i + 1]) * 9 / 10), UInt8(Int(src[i + 2]) * 9 / 10)) }
+                        }
+                    }
+                    let slot = rowEdge ? ruledSlot : plainSlot
+                    for x in 0..<w { row[x] = shown[Int(slot[x])] }
+                    lastRow = iy; lastRowEdge = rowEdge
                 }
-                o += 4
             }
         }
         return out
