@@ -40,3 +40,4 @@ if let i = args.firstIndex(of: "art"), args.count > i + 1 {
     print("sheet", sheet.w, sheet.h)
 }
 if args.contains("equiv_strand") { equivStrand() }
+if args.contains("equiv_words") { equivWords() }
