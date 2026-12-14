@@ -455,3 +455,31 @@ func balance(_ args: [String]) {
         expertStones = 0; expertGames = 0; expertNights = 0; expertGained = 0
     }
 }
+
+/// One lazy game, night by night: what came, what stood, what it cost.
+func trace(_ word: String) {
+    let lex = loadLex()
+    let gm = Game(lex: lex, word: word)
+    print("island", word, "tier", gm.tier, "lanes", gm.island.lanes.map { $0.count })
+    while gm.phase == .day {
+        for _ in 0..<2 {
+            var best: String? = nil
+            for w in lex.stoneWords where w.count <= 5 && gm.canSpell(w) { if best == nil || gm.power(w) > gm.power(best!) { best = w } }
+            guard let w = best else { break }
+            // beside an existing landmark if there is one, else near the middle of the first path
+            var spot: Cell? = nil
+            for s in gm.stones { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
+            if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]; for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
+            if let t = spot { _ = gm.place(w, t.c, t.r) }
+        }
+        let n = gm.night
+        let cnt = gm.island.lanes.reduce(0) { $0 + gm.laneCount($1, night: n) }
+        let hp0 = (HP_A + HP_T * Double(gm.tier)) * pow(HP_G + HP_GT * INTENSITY[gm.tier], Double(n - 1)) * GAP_HP
+        let atkSum = gm.stones.reduce(0) { $0 + $1.atk }, hpSum = gm.stones.reduce(0) { $0 + $1.hp }, mx = gm.stones.reduce(0) { $0 + $1.maxhp }
+        gm.beginNight(); var beats = 0
+        while gm.phase == .night { _ = gm.nightTick(); beats += 1 }
+        let after = gm.stones.reduce(0) { $0 + $1.hp }
+        print(String(format: "night %2d: %3d erasures x %5.1f hp = %6.0f | %2d landmarks, atk/beat %3d, hp %4d/%4d -> %4d | beats %3d | %@", n, cnt, hp0, Double(cnt) * hp0, gm.stones.count, atkSum, hpSum, mx, after, beats, "\(gm.phase)"))
+        if gm.phase == .dawn { gm.nextDay() }
+    }
+}

@@ -4,6 +4,7 @@ if args.contains("test") { runTests() }
 if args.contains("stress") { stress() }
 if args.contains("bots") { playtests() }
 if args.contains("analyze") { analyze() }
+if let i = args.firstIndex(of: "trace"), args.count > i + 1 { if args.count > i + 2, let v = Double(args[i + 2]) { HP_G = v }; trace(args[i + 1]) }
 if let i = args.firstIndex(of: "fuzz"), args.count > i + 1 { fuzz(Int(args[i + 1]) ?? 1000) }
 if let i = args.firstIndex(of: "ui"), args.count > i + 2 { uiRun(args[i + 1], word: args[i + 2]) }
 if let i = args.firstIndex(of: "balance") {
@@ -12,8 +13,8 @@ if let i = args.firstIndex(of: "balance") {
     if rest.count > 2, let v = Double(rest[2]) { HP_T = v }
     if rest.count > 3, let v = Double(rest[3]) { HP_G = v }
     if rest.count > 4, let v = Double(rest[4]) { ATK_G = v }
-    if rest.count > 5, let v = Double(rest[5]) { HP_A = v }
-    print("GAP_HP", GAP_HP, "HP_T", HP_T, "HP_G", HP_G, "ATK_G", ATK_G, "HP_A", HP_A)
+    if rest.count > 5, let v = Double(rest[5]) { HP_GT = v }
+    print("GAP_HP", GAP_HP, "HP_T", HP_T, "HP_G", HP_G, "ATK_G", ATK_G, "HP_GT", HP_GT)
     balance(rest)
 }
 if let i = args.firstIndex(of: "art"), args.count > i + 1 {

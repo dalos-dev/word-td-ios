@@ -3,9 +3,13 @@ import Foundation
 /// Waves on an island. The reference's own screens show levels of 10 and of 12 waves.
 let NIGHTS = 10
 // night tuning, as in the Python reference
-var HP_A = 3.4, HP_T = 0.65, HP_N = 0.65
+var HP_A = 3.4, HP_T = 0.35, HP_N = 0.65
 /// Each wave is tougher than the last by this factor, and hits harder by ATK_G: growth that compounds, so a defence has to compound too.
-var HP_G = 1.3, ATK_G = 1.12
+var HP_G = 1.38, ATK_G = 1.15, HP_GT = 0.0, ATK_A = 2.0, ATK_T = 0.25
+/// How hard each difficulty presses, in the reference's own proportions (Normal 0.07 up to Void 3).
+let INTENSITY: [Double] = [0.07, 0.07, 0.18, 0.35, 0.65, 0.99, 1.5, 2, 3]
+/// Beats between one erasure and the next from the same place: later waves come closer together.
+func spawnGap(_ night: Int) -> Int { return night >= 3 ? 2 : 3 }
 let CNT_A = 0.10, CNT_N = 0.18
 /// Gap health multiplier, raised when stones gained real range so nights stay as hard as before.
 var GAP_HP = 3.6
@@ -439,7 +443,7 @@ final class Game {
         if phase != .day { return "not day" }
         guard let k = lex.kind(w), k != "-" else { return "not a noun" }
         if !isOpen(c, r) { return "tile not open" }
-        if stones.count >= buildLimit { return "island full" }
+        if stones.count >= buildLimit { return "This island holds \(buildLimit) landmarks. Strengthen the ones you have." }
         if free {
             guard let i = freeStones.firstIndex(of: w) else { return "not in loadout" }
             freeStones.remove(at: i)
@@ -785,10 +789,10 @@ final class Game {
         }
         let n = night, t = tier
         // harder islands start tougher; every night after the first is tougher by a share of that, so the first nights can be held bare and the last cannot
-        let hp0 = (HP_A + HP_T * Double(t)) * pow(HP_G, Double(n - 1)) * GAP_HP
-        let atk0 = (1 + Double(t) / Double(ATK_DIV)) * pow(ATK_G, Double(n - 1))
+        let hp0 = (HP_A + HP_T * Double(t)) * pow(HP_G + HP_GT * INTENSITY[min(8, max(1, t))], Double(n - 1)) * GAP_HP
+        let atk0 = (ATK_A + ATK_T * Double(t)) * pow(ATK_G, Double(n - 1))
         for g in gaps { g.from = g.p }
-        if tick % 3 == 1 {
+        if (tick - 1) % spawnGap(n) == 0 {
             for i in queues.indices where !queues[i].1.isEmpty {
                 let kd = queues[i].1.removeFirst()
                 let m = erasureStats[min(kd, erasureStats.count - 1)]
@@ -927,7 +931,7 @@ final class Game {
         gaps.removeAll { $0.dead }
         // gaps act
         var changed = false
-        var fighters = stones.contains { $0.kind != "N" }
+        var fighters = false; _ = fighters
         for g in gaps {
             if g.dead { continue }
             if g.stun > 1 { g.stun -= 1; continue }
@@ -939,13 +943,14 @@ final class Game {
             for (a, b) in fourWays {
                 // an Object beside a silence draws the attack; otherwise the weakest stone is struck
                 guard let s = stoneAt[Cell(c + a, r + b)] else { continue }
-                if s.kind == "N" && fighters { continue }                    // Materials are spared while a fighter stands
                 if tg == nil { tg = s; continue }
                 let sObj = s.kind == "W" || s.has(.lure), tObj = tg!.kind == "W" || tg!.has(.lure)
                 if (sObj && !tObj) || (sObj == tObj && s.hp < tg!.hp) { tg = s }
             }
             if let s = tg {
                 var blow = g.atk
+                // a wave that drags on turns ugly: no stalemates
+                if tick > 600 { blow *= 1 << min(6, (tick - 500) / 100) }
                 if stones.contains(where: { $0.has(.weaken) && Game.inRange($0.reach, $0.c, $0.r, c, r) }) { blow = max(1, blow * 2 / 3) }
                 if relics.contains(.sheathing) { blow = max(1, blow * 4 / 5) }
                 if g.kind == 3 { blow = min(blow, max(1, s.maxhp / 4)) }
@@ -972,7 +977,7 @@ final class Game {
             if stones.isEmpty { break }
             var near = stones[0].cell
             var nd = Int.max
-            for s in stones where !(s.kind == "N" && fighters) {
+            for s in stones {
                 let d = abs(s.c - c) + abs(s.r - r)
                 if d < nd { nd = d; near = s.cell }
             }
@@ -996,7 +1001,7 @@ final class Game {
         gaps.removeAll { $0.dead }
         if changed { rebearing(); dist = field() }
         if stones.isEmpty { phase = .lost; finishReport(); return ev }
-        if (gaps.isEmpty && gapsToCome == 0) || tick >= 900 { dawn() }
+        if gaps.isEmpty && gapsToCome == 0 { dawn() }
         return ev
     }
     private func finishReport() {
@@ -1012,7 +1017,7 @@ final class Game {
             // a night's wear mostly stays: stones mend a tenth by themselves, far more beside something that feeds them
             if s.cursed { continue }
             let fed = stones.contains { $0 !== s && $0.has(.feed) && Game.inRange($0.reach, $0.c, $0.r, s.c, s.r) }
-            s.hp = min(s.maxhp, s.hp + ceilDiv(s.maxhp * ((fed ? 5 : 2) + (relics.contains(.oilskin) ? 2 : 0) + (perks.contains("seasoned") ? 1 : 0)), 10))
+            s.hp = min(s.maxhp, s.hp + ceilDiv(s.maxhp * ((fed ? 3 : 0) + (relics.contains(.oilskin) ? 2 : 0) + (perks.contains("seasoned") ? 1 : 0)), 10))
         }
         for (k, v) in nightGained { report.gained[k, default: 0] += v }
         nightGained = [:]

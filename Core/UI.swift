@@ -1355,7 +1355,7 @@ final class App {
         }
         hit(0, MAP_Y, SCREEN_W, Double(MAP_H)) { [unowned self] in self.tapMap(self.lastX, self.lastY) }
         if !dragging {
-            let title = "\(g.word.uppercased()) · \(difficultyName(g.tier)) · Night \(g.night)\(g.endless ? "" : " of \(NIGHTS)")"
+            let title = "\(g.word.uppercased()) · \(difficultyName(g.tier)) · Night \(g.night)\(g.endless ? "" : " of \(NIGHTS)") · \(g.stones.count)/\(g.buildLimit)"
             let tr = titleRect(g)
             rect(tr.0 + 0.5, tr.1 + 2, tr.2, tr.3, 0x000000, 0.25, r: 3)
             rect(tr.0, tr.1, tr.2, tr.3, Ink.paper, 0.97, r: 3); rect(tr.0, tr.1 + tr.3 - 1.5, tr.2, 1.5, Ink.paperD)
