@@ -28,8 +28,8 @@ let BAR_Y = 288.0
 
 /// The interface's measures. Every screen draws from these; a number that is not one of them needs a reason beside it.
 enum UI {
-    /// Spacing: 4 inside a group, 8 between controls, 12 the screen margin and panel padding, 16 and 24 between groups.
-    static let s1 = 4.0, s2 = 8.0, s3 = 12.0, s4 = 16.0, s5 = 24.0
+    /// Spacing: 4 inside a group, 8 between controls, 12 the screen margin and panel padding, 16 between groups.
+    static let s1 = 4.0, s2 = 8.0, s3 = 12.0, s4 = 16.0
     /// Type, in points. Sans: 9 only for names pinned to the map, 10 for capitals and key sublabels, 11 secondary text,
     /// 12 body text, 13 button labels. Serif: 16 a card's title, 20 a panel's or screen's title, 26 display.
     static let micro = 9.0, label = 10.0, small = 11.0, body = 12.0, key = 13.0, title = 16.0, head = 20.0, display = 26.0
@@ -106,7 +106,6 @@ final class App {
     private var engraving = false
     private var liveRoutes: [[Cell]]? = nil
     private var liveRoutesFor: Cell? = nil
-    private var lastIsland = ""
     private var pills: [(Double, Double, Int)] = []
     // the Strand
     private var strand: Strand? = nil
@@ -354,7 +353,6 @@ final class App {
         runSnap = g.snapshot()
         save()
     }
-    private func endRun() { runSnap = nil; save() }
     private func leaveIsland() { game = nil; screen = .logbook; showMenu = false; runSnap = nil; save(); makeOffers() }
     private func resumeRun() {
         guard let snap = runSnap, let g = Game.restore(lex: lex, from: snap) else { runSnap = nil; save(); return }
@@ -362,7 +360,7 @@ final class App {
         screen = .play; clearWord(); used = []; selected = nil; pending = nil; armedFree = nil; note = ""; inspect = nil
         confirmWeak = false
         applyTalents(g, landing: false); runLost = 1
-        paused = false; showMenu = false; lastLine = ""; saved = false; terrainSeen = -1; fx = []; confirmWeak = false; engraving = false; lastIsland = g.word
+        paused = false; showMenu = false; lastLine = ""; saved = false; terrainSeen = -1; fx = []; confirmWeak = false; engraving = false
         refreshDay()
         say("Welcome back. Night \(g.night) is still ahead.")
     }
@@ -881,7 +879,6 @@ final class App {
         game = g
         screen = .play; word = ""; used = []; selected = nil; pending = nil; armedFree = nil; note = ""; inspect = nil; confirmLeave = false
         paused = false; showMenu = false; lastLine = ""; saved = false; terrainSeen = -1; fx = []; engraving = false; toastAt = -10
-        lastIsland = g.word
         refreshDay()
     }
     private func refreshDay() {
@@ -1481,9 +1478,7 @@ final class App {
                 mapLabel(parts.isEmpty ? "NOTHING IN RANGE" : parts.joined(separator: " "), x + T / 2, y - 19, color: parts.isEmpty ? 0xffb4a6 : Ink.amber)
             }
             else if dragging {
-                let got = g.gather(c: s.c, r: s.r, reach: max(s.reach, 1), cap: 1)
-                let parts = ["tar", "salt", "glass"].compactMap { k -> String? in nil }
-                mapLabel(([s.word.uppercased()] + parts).joined(separator: " "), x + T / 2, y - 19)
+                mapLabel(s.word.uppercased(), x + T / 2, y - 19)
             }
         }
         if modDrag {
@@ -1700,7 +1695,7 @@ final class App {
     static func tierColour(_ t: Int) -> UInt32 { return t <= 2 ? 0x5d8a34 : t <= 4 ? 0xc0851f : t <= 6 ? 0xb5602a : 0xa83a2c }
     static func resName(_ k: String) -> String { return k == "tar" ? "ink" : k == "salt" ? "timber" : "shells" }
     static func resColour(_ k: String) -> UInt32 { return k == "tar" ? 0x2a3350 : k == "salt" ? 0xa8855e : 0xf0b8c8 }
-    private func storesRect(_ g: Game) -> (Double, Double, Double, Double) { return (safeL + 4, 22, 196, 15) }
+    private func storesRect() -> (Double, Double, Double, Double) { return (safeL + 4, 22, 196, 15) }
     /// The island's name and night, as the slip says them.
     private func hudTitle(_ g: Game) -> String { return "\(g.word.uppercased()) · \(difficultyName(g.tier)) · Night \(g.night)\(g.endless ? "" : " of \(NIGHTS)")" }
     /// What is in store: swatch, name and count for timber, ink and shells.
@@ -2221,7 +2216,7 @@ final class App {
     }
     /// Parts of the map that the interface draws over, which labels on the map must keep clear of.
     private func reserved(_ g: Game, _ card: Card?) -> [(Double, Double, Double, Double)] {
-        var out = [hudRect(g), storesRect(g)]
+        var out = [hudRect(g), storesRect()]
         if let c = card { out.append((c.x, c.y, c.w, c.h)) }
         out.append((SCREEN_W / 2 - 220, 4, 440, 30))                  // where messages appear
         if let r = freePanelRect(g) { out.append(r) }
@@ -2473,7 +2468,6 @@ final class App {
                 ly = para(t.1, cx + 84, ly, cw - 84, size: UI.body, lh: 16, color: Ink.body) + 9
             }
         }
-        _ = h
     }
 }
 
@@ -2512,14 +2506,4 @@ func thumbOfPicture(_ full: Canvas, _ isl: Island, _ s: Int) -> Canvas {
 func sameIsland(_ a: Island, _ b: Island) -> Bool {
     return a.attempt == b.attempt && a.tier == b.tier && a.g == b.g && a.paths == b.paths
         && a.lanes.elementsEqual(b.lanes) { $0.c == $1.c && $0.r == $1.r && $0.side == $1.side && $0.count == $1.count }
-}
-
-func wrap(_ s: String, _ n: Int) -> [String] {
-    var out: [String] = []
-    var cur = ""
-    for w in s.split(separator: " ") {
-        if cur.count + w.count + 1 > n && !cur.isEmpty { out.append(cur); cur = String(w) } else { cur += (cur.isEmpty ? "" : " ") + w }
-    }
-    if !cur.isEmpty { out.append(cur) }
-    return out
 }
