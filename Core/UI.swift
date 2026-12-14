@@ -28,8 +28,8 @@ let BAR_Y = 288.0
 
 /// The interface's measures. Every screen draws from these; a number that is not one of them needs a reason beside it.
 enum UI {
-    /// Spacing: 4 inside a group, 8 between controls, 12 the screen margin and panel padding, 16 and 24 between groups.
-    static let s1 = 4.0, s2 = 8.0, s3 = 12.0, s4 = 16.0, s5 = 24.0
+    /// Spacing: 4 inside a group, 8 between controls, 12 the screen margin and panel padding, 16 between groups.
+    static let s1 = 4.0, s2 = 8.0, s3 = 12.0, s4 = 16.0
     /// Type, in points. Sans: 9 only for names pinned to the map, 10 for capitals and key sublabels, 11 secondary text,
     /// 12 body text, 13 button labels. Serif: 16 a card's title, 20 a panel's or screen's title, 26 display.
     static let micro = 9.0, label = 10.0, small = 11.0, body = 12.0, key = 13.0, title = 16.0, head = 20.0, display = 26.0
@@ -106,7 +106,6 @@ final class App {
     private var engraving = false
     private var liveRoutes: [[Cell]]? = nil
     private var liveRoutesFor: Cell? = nil
-    private var lastIsland = ""
     private var pills: [(Double, Double, Int)] = []
     // the Strand
     private var strand: Strand? = nil
@@ -192,7 +191,7 @@ final class App {
     private func applyTalents(_ g: Game, landing: Bool) {
         if landing {
             g.perks = talents
-            if talents.contains("provisioned") { g.res["salt"]! += 10 }
+            if talents.contains("provisioned") { g.res["salt", default: 0] += 10 }
             if talents.contains("longrack") { g.rackSize = 11; g.rack = g.refill(g.rack) }
             g.bonusSwapLeft = talents.contains("swap")
         }
@@ -354,7 +353,6 @@ final class App {
         runSnap = g.snapshot()
         save()
     }
-    private func endRun() { runSnap = nil; save() }
     private func leaveIsland() { game = nil; screen = .logbook; showMenu = false; runSnap = nil; save(); makeOffers() }
     private func resumeRun() {
         guard let snap = runSnap, let g = Game.restore(lex: lex, from: snap) else { runSnap = nil; save(); return }
@@ -362,7 +360,7 @@ final class App {
         screen = .play; clearWord(); used = []; selected = nil; pending = nil; armedFree = nil; note = ""; inspect = nil
         confirmWeak = false
         applyTalents(g, landing: false); runLost = 1
-        paused = false; showMenu = false; lastLine = ""; saved = false; terrainSeen = -1; fx = []; confirmWeak = false; engraving = false; lastIsland = g.word
+        paused = false; showMenu = false; lastLine = ""; saved = false; terrainSeen = -1; fx = []; confirmWeak = false; engraving = false
         refreshDay()
         say("Welcome back. Night \(g.night) is still ahead.")
     }
@@ -452,16 +450,16 @@ final class App {
         return out
     }
     /// A paragraph, wrapped to `w`. Returns the y under its last line.
-    @discardableResult private func para(_ s: String, _ x: Double, _ y: Double, _ w: Double, size: Double = UI.small, lh: Double = 0, weight: Int = 500, color: UInt32 = Ink.mute, align: Int = 0, max: Int = 99) -> Double {
+    @discardableResult private func para(_ s: String, _ x: Double, _ y: Double, _ w: Double, size: Double = UI.small, lh: Double = 0, color: UInt32 = Ink.mute, align: Int = 0, max: Int = 99) -> Double {
         let lh = lh > 0 ? lh : (size * 1.36).rounded()
-        var ls = lines(s, w, size, bold: weight >= 700)
-        if ls.count > max { ls = Array(ls.prefix(max)); ls[max - 1] = fit(ls[max - 1] + " …", w, size, bold: weight >= 700) }
-        for (i, l) in ls.enumerated() { text(l, x, y + Double(i) * lh, w, lh, size: size, weight: weight, color: color, align: align) }
+        var ls = lines(s, w, size)
+        if ls.count > max { ls = Array(ls.prefix(max)); ls[max - 1] = fit(ls[max - 1] + " …", w, size) }
+        for (i, l) in ls.enumerated() { text(l, x, y + Double(i) * lh, w, lh, size: size, color: color, align: align) }
         return y + Double(ls.count) * lh
     }
     /// A small heading in capitals over a group.
-    private func caps(_ s: String, _ x: Double, _ y: Double, _ w: Double, align: Int = 0, color: UInt32 = Ink.mute) {
-        text(s.uppercased(), x, y, w, 12, size: UI.label, weight: 800, color: color, align: align)
+    private func caps(_ s: String, _ x: Double, _ y: Double, _ w: Double, color: UInt32 = Ink.mute) {
+        text(s.uppercased(), x, y, w, 12, size: UI.label, weight: 800, color: color)
     }
     /// The one shadow: cool slate, thrown down and to the right by the light from the north-west.
     private func shadow(_ x: Double, _ y: Double, _ w: Double, _ h: Double, r: Double = UI.radius, _ alpha: Double = 0.34) {
@@ -699,8 +697,7 @@ final class App {
             return
         }
         let n = g.rack.count
-        var j = i, bd = Double.infinity
-        for k in 0..<n { let f = rackFrame(k, n); let d = abs(f.x + f.w / 2 - x); if d < bd { bd = d; j = k } }
+        let j = tileSlot(g, x, start: i)
         if j == i { return }
         var order = Array(0..<n)
         order.remove(at: i); order.insert(i, at: j)
@@ -710,9 +707,11 @@ final class App {
         used = used.map { newIndex[$0] }
         buzz(1); keepRun()
     }
-    private func tileSlot(_ g: Game, _ x: Double) -> Int {
+    /// The place on the rack nearest `x`. `start` is the answer when no place is nearer than infinity, which takes
+    /// an `x` that is not a finite number.
+    private func tileSlot(_ g: Game, _ x: Double, start: Int = 0) -> Int {
         let n = g.rack.count
-        var j = 0, bd = Double.infinity
+        var j = start, bd = Double.infinity
         for k in 0..<n { let f = rackFrame(k, n); let d = abs(f.x + f.w / 2 - x); if d < bd { bd = d; j = k } }
         return j
     }
@@ -881,7 +880,6 @@ final class App {
         game = g
         screen = .play; word = ""; used = []; selected = nil; pending = nil; armedFree = nil; note = ""; inspect = nil; confirmLeave = false
         paused = false; showMenu = false; lastLine = ""; saved = false; terrainSeen = -1; fx = []; engraving = false; toastAt = -10
-        lastIsland = g.word
         refreshDay()
     }
     private func refreshDay() {
@@ -956,7 +954,7 @@ final class App {
             let sw = Double(STONE_W) * 2, sh = Double(STONE_H) * 2, step = min(50, (tw0 - sw) / 3)
             for (i, ch) in Array("isle").enumerated() {
                 let key = stoneKey(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch)
-                if images[key] == nil { images[key] = (renderStone(kind: "X", kindColour: Ink.brass, powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
+                if images[key] == nil { images[key] = (renderStone(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
                 image(key, tx0 + Double(i) * step, y + 10, sw, sh)
             }
             y += 10 + sh + 8
@@ -971,7 +969,7 @@ final class App {
                 if on { rect(px + 5, y + 3, pw - 10, rowH - 5, Ink.paperOn, 1, r: 3); stroke(px + 5, y + 3, pw - 10, rowH - 5, Ink.moss, 0.9, r: 3) }
                 tile(String(w.prefix(1)).uppercased(), tx0, y + 9, 22, 27, size: 14, stone: true, shadow: false)
                 text(fit(w.uppercased(), tw0 - 30, UI.title, bold: true, serif: true), tx0 + 30, y + 4, tw0 - 30, 20, size: UI.title, weight: 800, color: Ink.ink, serif: true)
-                let k = kinds[lex.kind(w) ?? "X"] ?? kinds["X"]!
+                guard let k = kinds[lex.kind(w) ?? "X"] ?? kinds["X"] else { continue }
                 let n = charts[w] ?? 1
                 text(on ? "Starting landmark" : n >= 3 ? "\(k.name) · mastered, +40%" : "\(k.name) · charted \(n) of 3", tx0 + 30, y + 24, tw0 - 30, 15, size: UI.small, weight: on ? 800 : 500, color: on ? 0x3f5a1f : Ink.inkMute)
                 hit(px + 4, y, pw - 8, rowH, label: "word " + w) { [unowned self] in
@@ -1226,14 +1224,19 @@ final class App {
     private func ring(_ cx: Double, _ cy: Double, _ r: Double, _ col: UInt32, _ a: Double, lw: Double = 1.5) {
         stroke(cx - r, cy - r, r * 2, r * 2, col, a, r: r, lw: lw)
     }
+    /// The name under which a landmark's picture is kept. The picture is painted the first time it is asked for.
+    private func landmarkPicture(_ s: Stone, bearing: Bool) -> String {
+        let combos = s.combos
+        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
+        if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
+        return key
+    }
     /// A stone drawn with its tile's top-left corner at (tx, ty). The picture is built from the stone's kind, its powers
     /// and its combos, so two stones look alike only if they are alike.
     private func drawStoneAt(_ s: Stone, _ tx: Double, _ ty: Double, ghost: Bool = false, bearing: Bool = false) {
         let x = tx + 2, y = ty - 2
         let a = ghost ? 0.7 : 1.0
-        let combos = s.combos
-        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
-        if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
+        let key = landmarkPicture(s, bearing: bearing)
         let live = !ghost && s.c >= 0
         let night = game?.phase == .night
         if live && (night || selected == s.cell) {
@@ -1312,7 +1315,7 @@ final class App {
     }
 
     /// The area a stone covers: a disc, with the walkable tiles inside it lit so it reads against the grid.
-    private func rangeDisc(_ c: Int, _ r: Int, _ reach: Double, bad: Bool = false, gather: Bool = false) {
+    private func rangeDisc(_ c: Int, _ r: Int, _ reach: Double, gather: Bool = false) {
         guard reach > 0, let g = game else { return }
         let T = Double(TILE)
         let (x, y) = tileXY(c, r)
@@ -1331,7 +1334,7 @@ final class App {
             }
         }
         rect(x + T / 2 - rad, y + T / 2 - rad, rad * 2, rad * 2, 0xfff6dc, 0.07, r: rad)
-        stroke(x + T / 2 - rad, y + T / 2 - rad, rad * 2, rad * 2, bad ? Ink.red : Ink.amber, 0.9, r: rad, lw: 1.5)
+        stroke(x + T / 2 - rad, y + T / 2 - rad, rad * 2, rad * 2, Ink.amber, 0.9, r: rad, lw: 1.5)
     }
     /// A name or a word pinned to something on the map. Names are paper tags; what is said under a moving finger
     /// (a refusal, a bonus) is a dark chip so its colour reads. Returns nil, drawing nothing, if it would cover `avoid`.
@@ -1430,7 +1433,7 @@ final class App {
                 else if let k = kind, k != "-" { ghost = Stone(word: carried, c: cell.c, r: cell.r, kind: k); ghostBad = !ok }
                 else { tellTarget = cell; ghostBad = true }
             }
-            let k: Character = (kind == nil || kind == "-") ? "X" : kind!
+            let k: Character = kind == "-" ? "X" : kind ?? "X"
             if ghost == nil || ghostBad { floating = Stone(word: carried.isEmpty ? "?" : carried, c: 0, r: 0, kind: k) }
         } else if day, let p = pending, g.isOpen(p.c, p.r), let k = lex.kind(carried), k != "-", !asModifier {
             ghost = Stone(word: carried, c: p.c, r: p.r, kind: k)
@@ -1481,9 +1484,7 @@ final class App {
                 mapLabel(parts.isEmpty ? "NOTHING IN RANGE" : parts.joined(separator: " "), x + T / 2, y - 19, color: parts.isEmpty ? 0xffb4a6 : Ink.amber)
             }
             else if dragging {
-                let got = g.gather(c: s.c, r: s.r, reach: max(s.reach, 1), cap: 1)
-                let parts = ["tar", "salt", "glass"].compactMap { k -> String? in nil }
-                mapLabel(([s.word.uppercased()] + parts).joined(separator: " "), x + T / 2, y - 19)
+                mapLabel(s.word.uppercased(), x + T / 2, y - 19)
             }
         }
         if modDrag {
@@ -1511,7 +1512,7 @@ final class App {
                 else { cols = [Signature.chain.colour] }
                 if cols.isEmpty { cols = [splash ? Ink.teal : Ink.amber] }
                 let sx = x1 + T / 2, sy = st == nil ? y1 + T / 2 : y1 + 6, ex = x2 + T / 2, ey = y2 + T / 2
-                let jag = st == nil || st!.has(.chain) ? 4.0 : 0.0
+                let jag = (st?.has(.chain) ?? true) ? 4.0 : 0.0
                 let segs = max(cols.count * 2, jag > 0 ? 4 : 1)
                 let lw = (st?.has(.pierce) ?? false) ? 3.5 : splash ? 3.0 : 2.0
                 let len = max(1, ((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy)).squareRoot())
@@ -1639,6 +1640,18 @@ final class App {
         }
     }
 
+    /// The landmark standing nearest a point of the screen, if one stands within 0.85 of a tile of it (measured to a
+    /// spot a little above the tile's centre, where the landmark is drawn). Of two equally near, the earlier set down.
+    private func landmarkNear(_ g: Game, _ x: Double, _ y: Double) -> Stone? {
+        let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
+        var near: Stone? = nil
+        var nd = 0.85 * 0.85
+        for st in g.stones {
+            let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
+            if d < nd { nd = d; near = st }
+        }
+        return near
+    }
     /// A tap on the map: select a stone, read a tile, or place by tapping the same open tile twice.
     private func tapMap(_ x: Double, _ y: Double) {
         guard screen == .play, let g = game else { return }
@@ -1648,14 +1661,7 @@ final class App {
             // at night you can still look at a stone
             if g.phase == .night {
                 var pick: Cell? = g.stone(c, r) != nil ? Cell(c, r) : nil
-                if pick == nil {
-                    let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
-                    var nd = 0.85 * 0.85
-                    for st in g.stones {
-                        let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
-                        if d < nd { nd = d; pick = st.cell }
-                    }
-                }
+                if pick == nil { pick = landmarkNear(g, x, y)?.cell }
                 selected = pick
                 if pick != nil { buzz(0) }
             }
@@ -1674,14 +1680,7 @@ final class App {
         }
         if carried.isEmpty {
             // nothing in hand: a tap just beside a stone still selects it, since a tile is a small target
-            let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
-            var near: Stone? = nil
-            var nd = 0.85 * 0.85
-            for st in g.stones {
-                let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
-                if d < nd { nd = d; near = st }
-            }
-            if let st = near { selected = st.cell; inspect = nil; pending = nil; buzz(0); return }
+            if let st = landmarkNear(g, x, y) { selected = st.cell; inspect = nil; pending = nil; buzz(0); return }
         }
         selected = nil
         if carried.isEmpty || !lex.isStone(carried) || !g.isOpen(c, r) || asModifier {
@@ -1700,12 +1699,12 @@ final class App {
     static func tierColour(_ t: Int) -> UInt32 { return t <= 2 ? 0x5d8a34 : t <= 4 ? 0xc0851f : t <= 6 ? 0xb5602a : 0xa83a2c }
     static func resName(_ k: String) -> String { return k == "tar" ? "ink" : k == "salt" ? "timber" : "shells" }
     static func resColour(_ k: String) -> UInt32 { return k == "tar" ? 0x2a3350 : k == "salt" ? 0xa8855e : 0xf0b8c8 }
-    private func storesRect(_ g: Game) -> (Double, Double, Double, Double) { return (safeL + 4, 22, 196, 15) }
+    private func storesRect() -> (Double, Double, Double, Double) { return (safeL + 4, 22, 196, 15) }
     /// The island's name and night, as the slip says them.
     private func hudTitle(_ g: Game) -> String { return "\(g.word.uppercased()) · \(difficultyName(g.tier)) · Night \(g.night)\(g.endless ? "" : " of \(NIGHTS)")" }
     /// What is in store: swatch, name and count for timber, ink and shells.
     private func storeCells(_ g: Game) -> [(UInt32, String, String)] {
-        return ["salt", "tar", "glass"].map { (App.resColour($0), App.resName($0).capitalized, "\(g.res[$0]!)") }
+        return ["salt", "tar", "glass"].map { (App.resColour($0), App.resName($0).capitalized, "\(g.res[$0] ?? 0)") }
     }
     /// The map's top-left corner: the menu key, and beside it one paper slip with the island's name over its stores.
     private func hudRect(_ g: Game) -> (Double, Double, Double, Double) {
@@ -1754,7 +1753,7 @@ final class App {
         let day = g.phase == .day
         let y = row1, bw = 58.0, h = UI.row1
         func kx(_ i: Int) -> Double { return blockX + Double(i) * (bw + UI.s1) }
-        let ink = g.res["tar"]!, timber = g.res["salt"]!, shells = g.res["glass"]!
+        let ink = g.res["tar"] ?? 0, timber = g.res["salt"] ?? 0, shells = g.res["glass"] ?? 0
         let rackFull = g.rackSize >= Game.maxRack
         button("Rack +2", kx(0), y, bw, h, style: day && !rackFull && timber >= g.rackCost ? 0 : 2, sub: rackFull ? "full" : "\(g.rackCost)", size: UI.label, swatch: rackFull ? nil : App.resColour("salt")) { [unowned self] in
             if g.buyRack() { self.refreshDay(); self.say("Your rack now holds \(g.rackSize) letters"); self.buzz(2) }
@@ -1806,7 +1805,7 @@ final class App {
             button("Keep this", cx + 12, cy + ch - 46, cw - 24, 34, size: UI.body, keep)
         }
         let by = cy + ch + UI.s3
-        let canRe = g.res["glass"]! >= g.rerollCost && Relic.allCases.count - g.relics.count > 3
+        let canRe = (g.res["glass"] ?? 0) >= g.rerollCost && Relic.allCases.count - g.relics.count > 3
         button("Three others", x + p, by, 160, 44, style: canRe ? 0 : 2, sub: g.rerollCost == 0 ? "free once a day" : "\(g.rerollCost)", swatch: g.rerollCost == 0 ? nil : App.resColour("glass")) { [unowned self] in
             if g.reroll() { self.buzz(1); self.keepRun() }
         }
@@ -1820,8 +1819,7 @@ final class App {
             return ("Free starting landmark", note.isEmpty ? "Drag it to the island" : note, note.isEmpty ? Ink.amber : noteCol)
         }
         if word.isEmpty {
-            if let s = selected, let st = g.stone(s.c, s.r) {
-                let k = kinds[st.kind] ?? kinds["X"]!
+            if let s = selected, let st = g.stone(s.c, s.r), let k = kinds[st.kind] ?? kinds["X"] {
                 let l2 = g.phase == .day && g.canMove(st.cell) ? "Set down today: drag it to move it" : "Its card is open on the map"
                 return ("\(st.word.uppercased()) · \(k.name)", note.isEmpty ? l2 : note, note.isEmpty ? Ink.mute : noteCol)
             }
@@ -1964,7 +1962,7 @@ final class App {
                 if self.engraving {
                     self.engraving = false
                     if g.engrave(ch) { self.refreshDay(); self.say("\(String(ch).uppercased()) is now \(Game.tierName[max(0, g.letterTier(ch) - 1)]): worth \(g.letterValue(ch)) in new words"); self.buzz(5) }
-                    else { self.say(g.tierCost(ch) == nil ? "That letter is already Diamond" : "\(Game.tierName[g.letterTier(ch)]) costs \(g.tierCost(ch)!) ink", bad: true) }
+                    else { self.say(g.tierCost(ch).map { "\(Game.tierName[g.letterTier(ch)]) costs \($0) ink" } ?? "That letter is already Diamond", bad: true) }
                     return
                 }
                 if let j = self.used.firstIndex(of: i) {
@@ -2060,9 +2058,8 @@ final class App {
         if st == nil, let k = lex.kind(w), k != "-" { st = Stone(word: w, c: -9, r: -9, kind: k, base: g.power(w)); c.preview = true }
         if let s = st {
             c.stone = s; c.title = s.word.uppercased()
-            let k = kinds[s.kind] ?? kinds["X"]!
             c.tag = "power \(s.power)"
-            row(kindColour(s.kind), k.name, k.trait)
+            if let k = kinds[s.kind] ?? kinds["X"] { row(kindColour(s.kind), k.name, k.trait) }
             for p in s.powers { row(p.colour, p.short, p.text) }
             for y in s.combos { row(y.colour, y.name, "combo: " + y.text) }
             if s.kin { row(0xffffff, "Kin", "a modifier that means what it means: half as much damage again") }
@@ -2128,8 +2125,7 @@ final class App {
         let tagW = tw(c.tag, UI.small, bold: true)
         var titleX = px
         if let s = c.stone {
-            let key = stoneKey(kind: s.kind, powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial)
-            if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial), 1) }
+            let key = landmarkPicture(s, bearing: false)
             image(key, px - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
             titleX = px + 28
         }
@@ -2221,7 +2217,7 @@ final class App {
     }
     /// Parts of the map that the interface draws over, which labels on the map must keep clear of.
     private func reserved(_ g: Game, _ card: Card?) -> [(Double, Double, Double, Double)] {
-        var out = [hudRect(g), storesRect(g)]
+        var out = [hudRect(g), storesRect()]
         if let c = card { out.append((c.x, c.y, c.w, c.h)) }
         out.append((SCREEN_W / 2 - 220, 4, 440, 30))                  // where messages appear
         if let r = freePanelRect(g) { out.append(r) }
@@ -2473,7 +2469,6 @@ final class App {
                 ly = para(t.1, cx + 84, ly, cw - 84, size: UI.body, lh: 16, color: Ink.body) + 9
             }
         }
-        _ = h
     }
 }
 
@@ -2512,14 +2507,4 @@ func thumbOfPicture(_ full: Canvas, _ isl: Island, _ s: Int) -> Canvas {
 func sameIsland(_ a: Island, _ b: Island) -> Bool {
     return a.attempt == b.attempt && a.tier == b.tier && a.g == b.g && a.paths == b.paths
         && a.lanes.elementsEqual(b.lanes) { $0.c == $1.c && $0.r == $1.r && $0.side == $1.side && $0.count == $1.count }
-}
-
-func wrap(_ s: String, _ n: Int) -> [String] {
-    var out: [String] = []
-    var cur = ""
-    for w in s.split(separator: " ") {
-        if cur.count + w.count + 1 > n && !cur.isEmpty { out.append(cur); cur = String(w) } else { cur += (cur.isEmpty ? "" : " ") + w }
-    }
-    if !cur.isEmpty { out.append(cur) }
-    return out
 }

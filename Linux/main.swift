@@ -31,9 +31,8 @@ if let i = args.firstIndex(of: "art"), args.count > i + 1 {
     for (n, st) in stacks.enumerated() { cells.append((Array("HBWKSRTDWNHBK")[n], st, Synergy.allCases.filter { st.contains($0.pair.0) && st.contains($0.pair.1) })) }
     let rows = (cells.count + cols - 1) / cols
     let sheet = Canvas(cols * cw, rows * ch, fill: RGB(0x878f60))
-    let kc: [Character: UInt32] = ["B": 0x6f9a4d, "H": 0xc77a4a, "W": 0x8794a0, "N": 0x8a6a45, "S": 0x5aa9a0, "K": 0xd9b48a, "T": 0xa8453a, "R": 0xd29a3a, "D": 0xa978a0, "X": 0x6b7686]
     for (n, c) in cells.enumerated() where c.0 != "-" {
-        let art = renderStone(kind: c.0, kindColour: kc[c.0] ?? 0x6b7686, powers: c.1, combos: c.2, bearing: n % 11 == 5, letter: Array("abcdefghijklmnopqrstuvwxyz")[n % 26])
+        let art = renderStone(kind: c.0, powers: c.1, combos: c.2, bearing: n % 11 == 5, letter: Array("abcdefghijklmnopqrstuvwxyz")[n % 26])
         let ox = (n % cols) * cw + 1, oy = (n / cols) * ch + 1
         for y in 0..<art.h { for x in 0..<art.w where art.px[(y * art.w + x) * 4 + 3] > 0 { sheet.set(ox + x, oy + y, art.get(x, y)) } }
     }

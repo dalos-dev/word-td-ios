@@ -9,15 +9,14 @@ func stoneKey(kind: Character, powers: [Signature], combos: [Synergy], bearing: 
     return (kin ? "st-kin-" : "st-") + "\(kind)\(letter)-" + powers.map { $0.rawValue }.sorted().joined(separator: ".") + "-" + combos.map { $0.rawValue }.sorted().joined(separator: ".") + (bearing ? "-b" : "")
 }
 
-func renderStone(kind: Character, kindColour: UInt32, powers: [Signature], combos: [Synergy], bearing: Bool, kin: Bool = false, letter: Character = "a") -> Canvas {
+func renderStone(kind: Character, powers: [Signature], combos: [Synergy], bearing: Bool, kin: Bool = false, letter: Character = "a") -> Canvas {
     let cv = Canvas(clear: STONE_W, STONE_H)
     let has = Set(powers)
     func p(_ x: Int, _ y: Int, _ c: UInt32) { cv.set(STONE_OX + x, STONE_OY + y, RGB(c)) }
-    func box(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ c: UInt32) { cv.rect(STONE_OX + x, STONE_OY + y, w, h, RGB(c)) }
     let harvest = kind == "N"
     // an ivory letter-stone, kin to the tiles on the rack; a harvester is built of timber instead
-    var hi: UInt32 = harvest ? 0xc9a476 : 0xf3ecd6, top: UInt32 = harvest ? 0xa98660 : 0xe2d8ba, lite = hi
-    var shade: UInt32 = harvest ? 0x8a6a4a : 0xc4b894
+    let hi: UInt32 = harvest ? 0xc9a476 : 0xf3ecd6, top: UInt32 = harvest ? 0xa98660 : 0xe2d8ba
+    let shade: UInt32 = harvest ? 0x8a6a4a : 0xc4b894
     var front: UInt32 = harvest ? 0x6a4f38 : 0x8c8166, frontD: UInt32 = harvest ? 0x4a3628 : 0x655c49
     var out: UInt32 = 0x2a2a30, outD: UInt32 = 0x17181f
     var ink: UInt32 = harvest ? 0x2e2016 : 0x2b2722
@@ -73,7 +72,6 @@ func renderStone(kind: Character, kindColour: UInt32, powers: [Signature], combo
             p(x, y, c)
         }
     }
-    _ = lite
     // the letter, cut into the top face: dark in the cut, a bright edge below and to the right of it
     if let rows = stoneFont[Character(String(letter).uppercased())] {
         let gw = rows[0].count, gh = min(rows.count, 12)

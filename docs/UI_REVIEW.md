@@ -32,7 +32,7 @@ enforce it.
 | Shadow | One colour, cool slate `0x0a141c` (`Ink.shadow`). Nothing is pure black. |
 | Materials | Chart-table chrome (`panel`, `button`, `well`): menus, cards, keys. Chart paper (`paper`, `tag`): the logbook, offer cards, and everything written on the map. Brass (`button` style 1): the one way forward on a screen. |
 | Brass | Never a state. A selected tab, an armed key, a setting that is on, a confirmation: all use the "chosen" key (slate held down, brass line). A count waiting on a key is an amber badge. |
-| Spacing | 4 inside a group, 8 between controls, 12 screen margin and panel padding, 16 and 24 between groups. |
+| Spacing | 4 inside a group, 8 between controls, 12 screen margin and panel padding, 16 between groups. |
 | Margins | `L`/`R`: 12 points, or 6 inside the device's safe area where that is further in. Panels are centred in the safe area and never wider than it (`modal`). |
 | Type, sans | 9 names pinned to the map; 10 capitals, key sublabels, dense reference text; 11 secondary text; 12 body; 13 key labels. |
 | Type, serif | 16 a card's title and the largest keys; 20 a panel's or screen's title; 26 display. Tile lettering scales with its tile and is outside the scale. |
