@@ -513,12 +513,26 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 /// One light for the whole island: low, from the north-west. Whatever stands higher throws its shadow to the south-east,
 /// in one shadow colour, and the ground warms toward the light and cools away from it.
 let SHADOW_K = (0.72, 0.77, 0.90)
-func lightIsland(_ cv: Canvas, _ isl: Island, kind: [UInt8], rock: [Bool]) {
-    let W = MAP_W, H = MAP_H, T = TILE
-    var hgt = [Int8](repeating: 0, count: W * H)
-    for i in 0..<(W * H) { hgt[i] = kind[i] == 0 ? (rock[i] ? 11 : 3) : 0 }
+func lightIsland(_ cv: Canvas, _ isl: Island, kind: [UInt8], rock: [Bool]) { lightIsland(cv, TileCodes(isl), kind: kind, rock: rock) }
+
+/// A pixel of height h below 11 is in shadow when, for some k in 1...11, the pixel k to the left and (k + 1) / 2 up is inside the
+/// picture and stands at least k higher. Heights are 0 (water), 3 (land), 11 (rock) and 13 (pine crowns), so:
+///   - a pixel of height 3 or 0 can be shadowed by a rock or a crown: those are few, and each marks the pixels it shadows;
+///   - a water pixel is also shadowed by land (3 higher) at k = 1, 2, 3: three pixels to look at.
+/// That is the same set of pixels the plain search over all eleven k for every pixel finds. Then every pixel is darkened if in
+/// shadow and warmed or cooled, in that order, as the two passes of the plain painter did.
+func lightIsland(_ cv: Canvas, _ tiles: TileCodes, kind: [UInt8], rock: [Bool]) {
+    let W = MAP_W, H = MAP_H, T = TILE, N = W * H
+    precondition(cv.w == W && cv.h == H && cv.px.count == N * 4 && kind.count == N && rock.count == N, "lightIsland lights a MAP_W x MAP_H picture")
+    let hgt = UnsafeMutablePointer<Int8>.allocate(capacity: N), dark = UnsafeMutablePointer<Bool>.allocate(capacity: N)
+    let xw = UnsafeMutablePointer<Double>.allocate(capacity: W)
+    let shadow = UnsafeMutablePointer<UInt8>.allocate(capacity: 768)        // a darkened channel value, by channel and value
+    defer { hgt.deallocate(); dark.deallocate(); xw.deallocate(); shadow.deallocate() }
+    kind.withUnsafeBufferPointer { kind in rock.withUnsafeBufferPointer { rock in
+        for i in 0..<N { hgt[i] = kind[i] == 0 ? (rock[i] ? 11 : 3) : 0 }
+    } }
     // pines: their crowns stand tallest
-    for r in 0..<ROWS { for c in 0..<COLS where isl.at(c, r) == "T" {
+    for r in 0..<ROWS { for c in 0..<COLS where tiles.grid[r * COLS + c] == TileCode.pine {
         let x0 = MAP_X0 + c * T, y0 = r * T
         for (cx, cy, rad) in [(x0 + 8, y0 + 4, 5), (x0 + 19, y0 + 11, 6)] {
             for dy in -rad...rad { for dx in -rad...rad where dx * dx + dy * dy <= rad * rad {
@@ -527,22 +541,38 @@ func lightIsland(_ cv: Canvas, _ isl: Island, kind: [UInt8], rock: [Bool]) {
             } }
         }
     } }
+    dark.initialize(repeating: false, count: N)
     for y in 0..<H { for x in 0..<W {
-        let i = y * W + x, h = Int(hgt[i])
-        if h >= 11 { continue }
-        var dark = false
-        var k = 1
-        while k <= 11 && !dark {
-            let qx = x - k, qy = y - (k + 1) / 2
-            if qx < 0 || qy < 0 { break }
-            if Int(hgt[qy * W + qx]) - h >= k { dark = true }
-            k += 1
+        let i = y * W + x, tall = Int(hgt[i])
+        if tall < 11 { continue }
+        for k in 1...11 {
+            let px = x + k, py = y + (k + 1) / 2
+            if px >= W || py >= H { break }
+            let h = Int(hgt[py * W + px])
+            if h < 11 && tall - h >= k { dark[py * W + px] = true }
         }
-        if dark { cv.mult(x, y, 1, 1, SHADOW_K) }
     } }
-    // warm toward the light, cool away from it
-    for y in 0..<H { for x in 0..<W {
-        let u = (Double(x) / Double(W) + Double(y) / Double(H)) / 2
-        cv.mult(x, y, 1, 1, (min(1.0, 1.06 - 0.16 * u) , min(1.0, 1.05 - 0.13 * u), min(1.0, 1.0 - 0.04 * u)))
-    } }
+    for v in 0..<256 {
+        shadow[v] = UInt8(Double(v) * SHADOW_K.0); shadow[256 + v] = UInt8(Double(v) * SHADOW_K.1); shadow[512 + v] = UInt8(Double(v) * SHADOW_K.2)
+    }
+    for x in 0..<W { xw[x] = Double(x) / Double(W) }
+    cv.px.withUnsafeMutableBufferPointer { px in
+        var i = 0
+        for y in 0..<H {
+            let yh = Double(y) / Double(H)
+            for x in 0..<W {
+                var r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2]
+                var inShadow = dark[i]
+                if !inShadow && hgt[i] == 0 {
+                    // water: land one, two or three steps toward the light is high enough
+                    inShadow = (x >= 1 && y >= 1 && hgt[i - W - 1] != 0) || (x >= 2 && y >= 1 && hgt[i - W - 2] != 0) || (x >= 3 && y >= 2 && hgt[i - 2 * W - 3] != 0)
+                }
+                if inShadow { r = shadow[Int(r)]; g = shadow[256 + Int(g)]; b = shadow[512 + Int(b)] }
+                // warm toward the light, cool away from it
+                let u = (xw[x] + yh) / 2
+                px[i * 4] = UInt8(Double(r) * min(1.0, 1.06 - 0.16 * u)); px[i * 4 + 1] = UInt8(Double(g) * min(1.0, 1.05 - 0.13 * u)); px[i * 4 + 2] = UInt8(Double(b) * min(1.0, 1.0 - 0.04 * u))
+                i += 1
+            }
+        }
+    }
 }
