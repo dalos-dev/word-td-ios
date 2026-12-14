@@ -667,27 +667,46 @@ private func picHash(_ px: [UInt8]) -> (UInt64, UInt64) {
 /// Every exported function of the four files against its reference.
 ///   build/core_test equiv_pictures              the chosen islands (PICS_PER_TIER=40 a tier, the named ones, the made-up ones)
 ///   build/core_test equiv_pictures all [from]   every word of the lexicon, both painters in one process, bytes compared
-///   build/core_test equiv_pictures dump ref|new FILE     one line a word: word, tier, attempt, two hashes of the picture
+///   build/core_test equiv_pictures dump ref|new FILE [FROM [TO]]    one line a word: word, tier, attempt, two hashes of the
+///       picture, for words FROM..<TO of the sorted list; run again, it goes on after the lines the file already has
 ///       (the `ref` file can be written once by any build of this file: the reference half never changes)
+///   build/core_test equiv_pictures tiles        420 islands that differ from all-land in one tile: every one must change the picture
 func equivPictures(_ rest: [String]) {
     let lex = loadLex()
     let words = lex.entries.keys.sorted()
     setvbuf(stdout, nil, _IOLBF, 0)
     if rest.first == "dump", rest.count >= 3 {
         let ref = rest[1] == "ref"
-        var done = 0
-        if let old = try? String(contentsOfFile: rest[2], encoding: .utf8) { done = old.split(separator: "\n").count }
+        let from = rest.count > 3 ? Int(rest[3]) ?? 0 : 0, to = rest.count > 4 ? Int(rest[4]) ?? words.count : words.count
+        var done = from
+        if let old = try? String(contentsOfFile: rest[2], encoding: .utf8) { done += old.split(separator: "\n").count }
         guard let fh = FileHandle(forWritingAtPath: rest[2]) ?? { FileManager.default.createFile(atPath: rest[2], contents: nil); return FileHandle(forWritingAtPath: rest[2]) }() else { print("cannot write", rest[2]); exit(1) }
         fh.seekToEndOfFile()
         var buf = ""
-        for (n, w) in words.enumerated() where n >= done {
+        for (n, w) in words.enumerated() where n >= done && n < to {
             let isl = generateIsland(w)
             let h = ref ? picHash(refRenderIsland(isl).px) : picHash(renderIsland(isl).px)
             buf += "\(w) \(isl.tier) \(isl.attempt) \(h.0) \(h.1)\n"
-            if n % 50 == 49 || n == words.count - 1 { fh.write(buf.data(using: .utf8)!); buf = "" }
+            if n % 50 == 49 || n == to - 1 { fh.write(buf.data(using: .utf8)!); buf = "" }
         }
         fh.closeFile()
-        print("equiv_pictures dump \(rest[1]): \(words.count) words in \(rest[2])")
+        print("equiv_pictures dump \(rest[1]): words \(from)..<\(to) of \(words.count) in \(rest[2])")
+        return
+    }
+    if rest.first == "tiles" {
+        // A count for the lower bound: on the all-land island, changing any one tile to sea changes the picture. So a painter
+        // that leaves a tile unread paints two different islands alike: every one of the ROWS x COLS tiles has to be read.
+        func island(_ g: [[Character]]) -> Island { return Island(g: g, lanes: [], paths: [], attempt: 0, tier: 1) }
+        let land = [[Character]](repeating: [Character](repeating: ".", count: COLS), count: ROWS)
+        let base = renderIsland(island(land)).px
+        var changed = 0
+        for r in 0..<ROWS { for c in 0..<COLS {
+            var g = land
+            g[r][c] = "~"
+            if renderIsland(island(g)).px != base { changed += 1 }
+        } }
+        print("equiv_pictures tiles: single-tile changes \(ROWS * COLS), pictures changed \(changed)")
+        check(changed == ROWS * COLS, "equiv_pictures tiles")
         return
     }
     if rest.first == "all" {
