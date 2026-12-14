@@ -409,6 +409,231 @@ let benchCases: [BenchCase] = [
         // nothing: what the measuring itself costs
         return { t in t.region { }; return 1 }
     },
+    // ---- package E (screens) ----
+    BenchCase(name: "island_start_offered", reps: 1) {
+        // from the logbook to the first drawn frame of an island the logbook offers (the last of the six cards):
+        // Game.init and the first build; the picture of that island was already painted for its thumbnail at launch
+        let lex = loadLex()
+        let app = App(lex: lex, storage: MemStore())
+        app.safeL = 38; app.safeR = 38
+        app.build()
+        return { t in
+            t.region { check(app.tapLabel("island "), "bench: island card"); app.build() }
+            let w = app.game!.word
+            let isl = generateIsland(w)
+            check(app.images["map"]!.canvas.px == renderIsland(isl).px, "bench: offered map picture equals renderIsland(generateIsland(word))")
+            check(app.images["thumb-" + w]!.canvas.px == renderThumb(isl, 5).px, "bench: offered thumbnail equals renderThumb")
+            return app.cmds.count
+        }
+    },
+    BenchCase(name: "app_init_offers", reps: 1) {
+        // app_init, then a check that each of the six thumbnails on the first logbook frame is what renderThumb gives
+        let lex = loadLex()
+        var app: App? = nil
+        return { t in
+            t.region { app = App(lex: lex, storage: MemStore()) }
+            let a = app!
+            a.build()
+            var n = 0
+            for c in a.cmds where c.k == .image && c.s.hasPrefix("thumb-") {
+                let w = String(c.s.dropFirst(6))
+                check(a.images[c.s]!.canvas.px == renderThumb(generateIsland(w), 5).px && a.images[c.s]!.version == 1, "bench: thumbnail \(w) equals renderThumb, version 1")
+                n += 1
+            }
+            check(n == 6, "bench: six thumbnails on the first logbook frame")
+            // the six are pairwise different, so no one painting can stand for two of them
+            let thumbs = a.cmds.filter { $0.k == .image && $0.s.hasPrefix("thumb-") }.map { a.images[$0.s]!.canvas.px }
+            for i in 0..<thumbs.count { for j in 0..<i { check(thumbs[i] != thumbs[j], "bench: thumbnails \(i) and \(j) differ") } }
+            return n
+        }
+    },
+    BenchCase(name: "check_screens", reps: 1) {
+        // Equivalence check for changes to the screens, old binary against new: a scripted, seeded session through the
+        // real App (launches, every offered island sailed to, words spelled and set, drags, nights, leaving, relaunches),
+        // with one line per frame: a hash of every drawing command and of every picture the frame shows (its bytes,
+        // size and version number). Run it on both binaries and compare line by line:
+        //   SCREENS_LAUNCHES=12 SCREENS_OUT=/tmp/old.txt build/old bench check_screens
+        //   SCREENS_LAUNCHES=12 SCREENS_OUT=/tmp/new.txt build/core_test bench check_screens
+        //   paste -d' ' /tmp/old.txt /tmp/new.txt | awk '$1 != $2 { d++ } END { print "cases", NR ", different", d + 0 }'
+        // Units: frames. Without SCREENS_LAUNCHES it runs one launch, so the whole-benchmark run stays short.
+        let lex = loadLex()
+        let env = ProcessInfo.processInfo.environment
+        let launches = max(1, Int(env["SCREENS_LAUNCHES"] ?? "") ?? 1)
+        let outPath = env["SCREENS_OUT"]
+        return { t in
+            var lines: [String] = []
+            var cardFrames = 0, mapVersions = 0, sails = 0, nightFrames = 0
+            t.region {
+                var seen: [String: (Canvas, Int, UInt64)] = [:]
+                func mix(_ h: inout UInt64, _ v: UInt64) { h = (h ^ v) &* 0x100000001b3; h ^= h >> 29 }
+                func bytes(_ h: inout UInt64, _ b: [UInt8]) { b.withUnsafeBufferPointer { p in var x = h; for u in p { x = (x ^ UInt64(u)) &* 0x100000001b3 }; h = x } }
+                func frame(_ app: App) {
+                    app.build()
+                    var h: UInt64 = 0xcbf29ce484222325
+                    var card = false
+                    for c in app.cmds {
+                        mix(&h, UInt64(c.k.rawValue))
+                        for d in [c.x, c.y, c.w, c.h, c.alpha, c.radius, c.lw, c.size, c.dash] { mix(&h, d.bitPattern) }
+                        mix(&h, UInt64(c.color)); mix(&h, UInt64(bitPattern: Int64(c.weight))); mix(&h, UInt64(bitPattern: Int64(c.align))); mix(&h, UInt64(bitPattern: Int64(c.font)))
+                        bytes(&h, Array(c.s.utf8)); mix(&h, 0xff)
+                        if c.k == .text && (c.s.hasPrefix("power ") || c.s == "modifier") { card = true }
+                        if c.k == .image {
+                            guard let im = app.images[c.s] else { mix(&h, 0xdead); continue }
+                            var ph: UInt64
+                            if let s = seen[c.s], s.0 === im.canvas, s.1 == im.version { ph = s.2 }
+                            else {
+                                ph = 0xcbf29ce484222325; bytes(&ph, im.canvas.px)
+                                if c.s == "map" { mapVersions += 1 }
+                                seen[c.s] = (im.canvas, im.version, ph)
+                            }
+                            mix(&h, ph); mix(&h, UInt64(im.canvas.w)); mix(&h, UInt64(im.canvas.h)); mix(&h, UInt64(bitPattern: Int64(im.version))); mix(&h, im.canvas.alpha ? 1 : 0)
+                        }
+                    }
+                    if card { cardFrames += 1 }
+                    if let g = app.game, g.phase == .night { nightFrames += 1 }
+                    lines.append(String(h, radix: 16))
+                }
+                var rng = RNG(4242)
+                for launch in 0..<launches {
+                    let store = MemStore()
+                    let save: [String: Any] = launch % 3 == 0 ? ["offerSeed": launch + 1] : ["unlocked": ["thimble", "lantern", "harbor", "shipwreck"], "loadout": launch % 3 == 1 ? ["thimble", "lantern"] : [], "offerSeed": launch + 1]
+                    store.d = try? JSONSerialization.data(withJSONObject: save)
+                    var app = App(lex: lex, storage: store)
+                    let safe = launch % 2 == 0 ? 38.0 : 0.0
+                    app.safeL = safe; app.safeR = safe
+                    seen = [:]
+                    frame(app)
+                    for offer in 0..<7 {
+                        // back to the logbook by the menu if we can, by a relaunch from the save if we cannot
+                        if app.screen == .play {
+                            _ = app.tapLabel("Back to the logbook"); frame(app)
+                            if app.screen == .play { _ = app.tapLabel("Menu"); frame(app); _ = app.tapLabel("Leave island"); frame(app); _ = app.tapLabel("Tap again to leave"); frame(app) }
+                        }
+                        if app.screen != .logbook || app.showHelp { app = App(lex: lex, storage: store); app.safeL = safe; app.safeR = safe; seen = [:]; frame(app) }
+                        if offer == 3 { _ = app.tapLabel("Show others"); frame(app) }
+                        // the cards are laid out three to a row (UI.swift, drawLogbook); the seventh pass takes the first again
+                        let i = offer % 6
+                        let tk = min(1, (844 - 2 * safe) / 844), tx = (844 - 844 * tk) / 2, ty = (390 - 390 * tk) / 2
+                        app.tap((272.0 + Double(i % 3) * 189 + 90) * tk + tx, (66.0 + Double(i / 3) * 140 + 100) * tk + ty)
+                        if app.screen == .play { sails += 1 }
+                        frame(app)
+                        for _ in 0..<(60 + rng.int(60)) {
+                            let roll = rng.unit()
+                            if roll < 0.20 { app.tap(rng.unit() * 844, rng.unit() * 390) }
+                            else if roll < 0.32 { app.tap(rng.unit() * 520, 290 + rng.unit() * 100) }
+                            else if roll < 0.52, let g = app.game, g.phase == .day, let w = lex.spellable(g.rack).best {
+                                // spell the best word a letter at a time (the card comes up as soon as it is a word), then set it or leave it carried
+                                _ = app.tapLabel("Clear"); frame(app)
+                                var free = Array(g.rack.indices)
+                                for ch in w { if let j = free.first(where: { g.rack[$0] == ch }) { free.removeAll { $0 == j }; let f = app.rackFrame(j, g.rack.count); app.tap(f.x + f.w / 2, f.y + f.h / 2); frame(app) } }
+                                if rng.unit() < 0.7 {
+                                    for _ in 0..<30 {
+                                        let c = rng.int(COLS), r = rng.int(ROWS)
+                                        if g.isOpen(c, r) { for _ in 0..<2 { app.tap(Double(MAP_X0 + c * TILE) + 12, MAP_Y + Double(r * TILE) + 12); frame(app) }; break }
+                                    }
+                                }
+                            }
+                            else if roll < 0.60, let g = app.game, !g.stones.isEmpty {
+                                // tap a landmark (its card), sometimes twice (aim), by day or by night
+                                let st = g.stones[rng.int(g.stones.count)]
+                                for _ in 0..<(1 + rng.int(2)) { app.tap(Double(MAP_X0 + st.c * TILE) + 12, MAP_Y + Double(st.r * TILE) + 12); frame(app) }
+                            }
+                            else if roll < 0.68, let g = app.game, g.phase == .day, !g.stones.isEmpty {
+                                // drag a landmark, a frame at every move
+                                let st = g.stones[rng.int(g.stones.count)]
+                                let sx = Double(MAP_X0 + st.c * TILE) + 12, sy = MAP_Y + Double(st.r * TILE) + 12
+                                app.touchDown(sx, sy); app.touchMove(sx + 20, sy + 20); frame(app)
+                                let dx = rng.unit() * 844, dy = 40 + rng.unit() * 300
+                                app.touchMove(dx, dy); frame(app); app.update(0.05); frame(app); app.touchUp(dx, dy)
+                            }
+                            else if roll < 0.78, let g = app.game, g.phase == .day {
+                                // drag the word in the tray over the map, over a landmark if there is one, a frame at every move
+                                let tf = app.trayFrame
+                                let sx = tf.x + tf.w - 30, sy = tf.y + tf.h / 2
+                                app.touchDown(sx, sy); app.touchMove(sx - 10, sy - 20); frame(app)
+                                var dx = rng.unit() * 844, dy = 40 + rng.unit() * 250
+                                if let st = g.stones.last, rng.unit() < 0.6 { dx = Double(MAP_X0 + st.c * TILE) + 12; dy = MAP_Y + Double(st.r * TILE) + 12 + 34 }
+                                app.touchMove(dx, dy); app.update(1.0 / 60); frame(app)
+                                app.touchMove(844 - dx, dy); app.update(1.0 / 60); frame(app)
+                                if rng.unit() < 0.85 { app.touchUp(844 - dx, dy) } else { app.touchCancel() }
+                            }
+                            else if roll < 0.84 {
+                                app.touchDown(rng.unit() * 844, 290 + rng.unit() * 100)
+                                for _ in 0..<rng.int(1, 5) { app.touchMove(rng.unit() * 844, rng.unit() * 390); frame(app) }
+                                if rng.unit() < 0.9 { app.touchUp(rng.unit() * 844, rng.unit() * 390) } else { app.touchCancel() }
+                            }
+                            else if roll < 0.88 { _ = app.tapLabel("Begin night") }
+                            else if roll < 0.95 {
+                                let labels = ["Hint", "Hint", "Engrave", "Begin anyway", "Continue", "Menu", "Leave island", "Tap again to leave", "Pause", "Resume", "Rally", "Try again", "Vibration", "Start day", "2x speed", "Back", "Sail to", "Shuffle", "Swap", "Close", "Send night", "How to play", "Choose a word", "island "]
+                                _ = app.tapLabel(labels[rng.int(labels.count)])
+                            }
+                            else { app.update(rng.unit() * 0.3) }
+                            frame(app)
+                            if let g = app.game, g.phase == .night { for _ in 0..<12 { app.update(0.1); if rng.unit() < 0.3 { frame(app) } } }
+                            if app.showHelp { _ = app.tapLabel("Close"); app.showHelp = false; frame(app) }
+                        }
+                    }
+                }
+            }
+            if let p = outPath { try! (lines.joined(separator: "\n") + "\n").write(toFile: p, atomically: true, encoding: .utf8) }
+            var all: UInt64 = 0xcbf29ce484222325
+            for l in lines { for u in l.utf8 { all = (all ^ UInt64(u)) &* 0x100000001b3 } }
+            print("check_screens: launches \(launches), frames \(lines.count), sails \(sails), frames with a card \(cardFrames), night frames \(nightFrames), map pictures hashed \(mapVersions), hash of all frames \(String(all, radix: 16))")
+            return lines.count
+        }
+    },
+    BenchCase(name: "check_thumbs", reps: 1) {
+        // Equivalence check for the shared painting (UI.swift): the thumbnail sampled from a kept picture against
+        // renderThumb, which paints its own; and sameIsland against every single-property change of an island.
+        //   THUMBS_N=200 build/core_test bench check_thumbs      (without THUMBS_N: 6 islands)
+        // Prints "cases N, different D" for each. Units: islands.
+        let lex = loadLex()
+        let n = max(1, Int(ProcessInfo.processInfo.environment["THUMBS_N"] ?? "") ?? 6)
+        let step = max(1, lex.stoneWords.count / n)
+        var words: [String] = []
+        var i = 0
+        while words.count < n && i < lex.stoneWords.count { words.append(lex.stoneWords[i]); i += step }
+        return { t in
+            var cases = 0, different = 0, eqCases = 0, eqWrong = 0
+            var tiers = Set<Int>()
+            t.region {
+                for w in words {
+                    let isl = generateIsland(w)
+                    tiers.insert(isl.tier)
+                    let full = renderIsland(isl)
+                    for s in [5, 3] {
+                        let a = thumbOfPicture(full, isl, s), b = renderThumb(isl, s)
+                        cases += 1
+                        if a.px != b.px || a.w != b.w || a.h != b.h || a.alpha != b.alpha { different += 1 }
+                    }
+                    // sameIsland: equal to a copy of itself, and unequal after a change to any one tile or any other stored property
+                    eqCases += 1; if !sameIsland(isl, generateIsland(w)) { eqWrong += 1 }
+                    for r in 0..<ROWS { for c in 0..<COLS {
+                        var m = isl; m.g[r][c] = m.g[r][c] == "." ? "#" : "."
+                        eqCases += 1; if sameIsland(isl, m) { eqWrong += 1 }
+                    } }
+                    var ms: [Island] = []
+                    var m = isl; m.attempt += 1; ms.append(m)
+                    m = isl; m.tier += 1; ms.append(m)
+                    m = isl; m.paths.append([Cell(0, 0)]); ms.append(m)
+                    m = isl; m.lanes.append(Lane(c: 0, r: 0, side: "E", count: 1)); ms.append(m)
+                    if !isl.paths.isEmpty && !isl.paths[0].isEmpty { m = isl; m.paths[0][0].c += 1; ms.append(m) }
+                    if !isl.lanes.isEmpty {
+                        m = isl; m.lanes[0].c += 1; ms.append(m)
+                        m = isl; m.lanes[0].r += 1; ms.append(m)
+                        m = isl; m.lanes[0].side = m.lanes[0].side == "E" ? "W" : "E"; ms.append(m)
+                        m = isl; m.lanes[0].count += 1; ms.append(m)
+                        m = isl; m.lanes.removeLast(); ms.append(m)
+                    }
+                    for x in ms { eqCases += 1; if sameIsland(isl, x) { eqWrong += 1 } }
+                }
+            }
+            print("check_thumbs: thumbOfPicture against renderThumb: cases \(cases), different \(different) (\(words.count) islands, tiers \(tiers.sorted()), sizes 5 and 3)")
+            print("check_thumbs: sameIsland: cases \(eqCases), different \(eqWrong)")
+            check(different == 0 && eqWrong == 0, "bench: check_thumbs")
+            return words.count
+        }
+    },
 ]
 
 func bench(_ name: String) {

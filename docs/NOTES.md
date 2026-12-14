@@ -21,3 +21,11 @@ Read this before starting any package. Add to it when you learn something anothe
 
 ## Corrections
 - 2026-12-14: a scripted text replacement once deleted the body of the bot code because its start marker matched earlier in the file than expected. Always assert that a marker is unique before slicing by it, and build + run `tools/golden.sh check` after every edit.
+
+## Package E (screens), 2026-12-14
+- `island_start` types "zephyr", and "zephyr" is one of the six islands a first launch offers, so that case sails to an offered island too. `island_start_offered` taps an offer card directly.
+- Old-against-new check for anything in Core/UI.swift: `SCREENS_LAUNCHES=12 SCREENS_OUT=/tmp/x.txt <binary> bench check_screens` on both binaries, then `paste -d' ' old.txt new.txt | awk '$1 != $2 { d++ } END { print "cases", NR ", different", d + 0 }'`. One line per frame: every drawing command and every picture shown (bytes, size, version). 22,356 frames, about 40 s a binary. Build "old" after appending the case, from the untouched Core.
+- Counting calls with callgrind (`KEEP=dir tools/bench.sh`): a `calls=` figure is for one caller-to-callee arc and counts every call of that arc in the whole process, not only inside the measured region; arcs with no measured cost are left out of the file. So "no arc" means "not called in the region", and a count is the region's only when the caller runs nowhere else. Match the exact mangled symbol: local functions carry their parent's name (a loose pattern gave 132 for a true 6). Names are written once as `(id) name` and then as `(id)`, in `fn=` and `cfn=` lines alike.
+- `Island` is not Equatable. `sameIsland` (UI.swift) compares its five stored properties by hand; if Island gains a property, add it there, or make Island Equatable in its own file and drop the function.
+- `thumbOfPicture` (UI.swift) repeats renderThumb's sampling because MapArt.swift could not be edited; whoever owns MapArt can let renderThumb take the painted picture and remove the copy. `check_thumbs` compares the two (THUMBS_N=200: 400 cases, 0 different).
+- A `tools/bench.sh` run of the launch cases can pass ten minutes when other threads compile; split the case list.
