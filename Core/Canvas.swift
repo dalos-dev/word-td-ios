@@ -26,7 +26,8 @@ final class Canvas {
         let word = (UInt32(fill.r) | (UInt32(fill.g) << 8) | (UInt32(fill.b) << 16) | 0xff00_0000).littleEndian
         let n = w * h
         px = [UInt8](unsafeUninitializedCapacity: n * 4) { buf, count in
-            if n > 0 { UnsafeMutableRawPointer(buf.baseAddress!).initializeMemory(as: UInt32.self, repeating: word, count: n) }
+            // a buffer of n * 4 > 0 bytes has an address, so the second test never fails when the first holds
+            if n > 0, let base = buf.baseAddress { UnsafeMutableRawPointer(base).initializeMemory(as: UInt32.self, repeating: word, count: n) }
             count = n * 4
         }
     }
