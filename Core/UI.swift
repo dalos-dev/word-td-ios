@@ -697,8 +697,7 @@ final class App {
             return
         }
         let n = g.rack.count
-        var j = i, bd = Double.infinity
-        for k in 0..<n { let f = rackFrame(k, n); let d = abs(f.x + f.w / 2 - x); if d < bd { bd = d; j = k } }
+        let j = tileSlot(g, x, start: i)
         if j == i { return }
         var order = Array(0..<n)
         order.remove(at: i); order.insert(i, at: j)
@@ -708,9 +707,11 @@ final class App {
         used = used.map { newIndex[$0] }
         buzz(1); keepRun()
     }
-    private func tileSlot(_ g: Game, _ x: Double) -> Int {
+    /// The place on the rack nearest `x`. `start` is the answer when no place is nearer than infinity, which takes
+    /// an `x` that is not a finite number.
+    private func tileSlot(_ g: Game, _ x: Double, start: Int = 0) -> Int {
         let n = g.rack.count
-        var j = 0, bd = Double.infinity
+        var j = start, bd = Double.infinity
         for k in 0..<n { let f = rackFrame(k, n); let d = abs(f.x + f.w / 2 - x); if d < bd { bd = d; j = k } }
         return j
     }
@@ -1223,14 +1224,19 @@ final class App {
     private func ring(_ cx: Double, _ cy: Double, _ r: Double, _ col: UInt32, _ a: Double, lw: Double = 1.5) {
         stroke(cx - r, cy - r, r * 2, r * 2, col, a, r: r, lw: lw)
     }
+    /// The name under which a landmark's picture is kept. The picture is painted the first time it is asked for.
+    private func landmarkPicture(_ s: Stone, bearing: Bool) -> String {
+        let combos = s.combos
+        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
+        if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
+        return key
+    }
     /// A stone drawn with its tile's top-left corner at (tx, ty). The picture is built from the stone's kind, its powers
     /// and its combos, so two stones look alike only if they are alike.
     private func drawStoneAt(_ s: Stone, _ tx: Double, _ ty: Double, ghost: Bool = false, bearing: Bool = false) {
         let x = tx + 2, y = ty - 2
         let a = ghost ? 0.7 : 1.0
-        let combos = s.combos
-        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
-        if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
+        let key = landmarkPicture(s, bearing: bearing)
         let live = !ghost && s.c >= 0
         let night = game?.phase == .night
         if live && (night || selected == s.cell) {
@@ -1635,6 +1641,18 @@ final class App {
     }
 
     /// A tap on the map: select a stone, read a tile, or place by tapping the same open tile twice.
+    /// The landmark standing nearest a point of the screen, if one stands within 0.85 of a tile of it (measured to a
+    /// spot a little above the tile's centre, where the landmark is drawn). Of two equally near, the earlier set down.
+    private func landmarkNear(_ g: Game, _ x: Double, _ y: Double) -> Stone? {
+        let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
+        var near: Stone? = nil
+        var nd = 0.85 * 0.85
+        for st in g.stones {
+            let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
+            if d < nd { nd = d; near = st }
+        }
+        return near
+    }
     private func tapMap(_ x: Double, _ y: Double) {
         guard screen == .play, let g = game else { return }
         let c = Int(floor((x - Double(MAP_X0)) / Double(TILE))), r = Int((y - MAP_Y) / Double(TILE))
@@ -1643,14 +1661,7 @@ final class App {
             // at night you can still look at a stone
             if g.phase == .night {
                 var pick: Cell? = g.stone(c, r) != nil ? Cell(c, r) : nil
-                if pick == nil {
-                    let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
-                    var nd = 0.85 * 0.85
-                    for st in g.stones {
-                        let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
-                        if d < nd { nd = d; pick = st.cell }
-                    }
-                }
+                if pick == nil { pick = landmarkNear(g, x, y)?.cell }
                 selected = pick
                 if pick != nil { buzz(0) }
             }
@@ -1669,14 +1680,7 @@ final class App {
         }
         if carried.isEmpty {
             // nothing in hand: a tap just beside a stone still selects it, since a tile is a small target
-            let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
-            var near: Stone? = nil
-            var nd = 0.85 * 0.85
-            for st in g.stones {
-                let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
-                if d < nd { nd = d; near = st }
-            }
-            if let st = near { selected = st.cell; inspect = nil; pending = nil; buzz(0); return }
+            if let st = landmarkNear(g, x, y) { selected = st.cell; inspect = nil; pending = nil; buzz(0); return }
         }
         selected = nil
         if carried.isEmpty || !lex.isStone(carried) || !g.isOpen(c, r) || asModifier {
@@ -2121,8 +2125,7 @@ final class App {
         let tagW = tw(c.tag, UI.small, bold: true)
         var titleX = px
         if let s = c.stone {
-            let key = stoneKey(kind: s.kind, powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial)
-            if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial), 1) }
+            let key = landmarkPicture(s, bearing: false)
             image(key, px - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
             titleX = px + 28
         }
