@@ -953,7 +953,7 @@ final class App {
             let sw = Double(STONE_W) * 2, sh = Double(STONE_H) * 2, step = min(50, (tw0 - sw) / 3)
             for (i, ch) in Array("isle").enumerated() {
                 let key = stoneKey(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch)
-                if images[key] == nil { images[key] = (renderStone(kind: "X", kindColour: Ink.brass, powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
+                if images[key] == nil { images[key] = (renderStone(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
                 image(key, tx0 + Double(i) * step, y + 10, sw, sh)
             }
             y += 10 + sh + 8
@@ -1230,7 +1230,7 @@ final class App {
         let a = ghost ? 0.7 : 1.0
         let combos = s.combos
         let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
-        if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
+        if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
         let live = !ghost && s.c >= 0
         let night = game?.phase == .night
         if live && (night || selected == s.cell) {
@@ -2124,7 +2124,7 @@ final class App {
         var titleX = px
         if let s = c.stone {
             let key = stoneKey(kind: s.kind, powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial)
-            if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial), 1) }
+            if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial), 1) }
             image(key, px - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
             titleX = px + 28
         }
