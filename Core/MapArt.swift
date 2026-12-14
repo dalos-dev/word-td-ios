@@ -130,25 +130,12 @@ func renderIsland(_ isl: Island) -> Canvas {
 
 /// A small flat chart of an island for the logbook: one block per tile.
 func renderThumb(_ isl: Island, _ s: Int) -> Canvas {
+    // the island itself, seen small: each pixel is the middle one of the patch it stands for
+    let full = renderIsland(isl)
     let cv = Canvas(COLS * s, ROWS * s, fill: Pal.sea)
-    for r in 0..<ROWS {
-        for c in 0..<COLS {
-            let col: RGB
-            switch isl.at(c, r) {
-            case "~": continue
-            case "X": col = Pal.paper
-            case "#": col = Pal.rkM
-            case "T": col = Pal.pineM
-            case "w": col = Pal.water
-            case "=": col = Pal.wdM
-            case "o": col = Pal.tar
-            case "s": col = Pal.wdM
-            case "g": col = RGB(0x6fb5a0)
-            default: col = (c + r) % 2 == 0 ? Pal.grA : Pal.grB
-            }
-            cv.rect(c * s, r * s, s, s, col)
-        }
-    }
+    for y in 0..<(ROWS * s) { for x in 0..<(COLS * s) {
+        cv.set(x, y, full.get(min(MAP_W - 1, MAP_X0 + (x * TILE + TILE / 2) / s), min(MAP_H - 1, (y * TILE + TILE / 2) / s)))
+    } }
     for l in isl.lanes { cv.rect(l.c * s, l.r * s, s, s, Pal.red) }
     return cv
 }
