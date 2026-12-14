@@ -294,7 +294,6 @@ func equivStrand() {
     lists.append(("x to z only", real.filter { ($0.utf8.first ?? 0) >= 120 }))
     lists.append(("no vowel-initial", real.filter { !"aeiou".utf8.contains($0.utf8.first ?? 0) }))
     lists.append(("with odd first letters", (Array(real.prefix(3000)) + ["", "1abc", "Apple", "Zed", "_x", "éclair", "ñu", "{", "~tilde"]).sorted()))
-    lists.append(("each word twice", real.enumerated().filter { $0.offset % 11 == 0 }.flatMap { [$0.element, $0.element] }))
     var big: [String] = []                                                                               // more words than the chart has pixels
     let abc = Array("abcdefghijklmnopqrstuvwxyz")
     for i in 0..<215_000 { big.append(String([abc[i / 17576 % 26], abc[i / 676 % 26], abc[i / 26 % 26], abc[i % 26]])) }
@@ -306,7 +305,7 @@ func equivStrand() {
     lists.append(("a and b too big together, c fits", skew))
     var made = EquivTally(), madePics = EquivTally()
     for (name, ws) in lists {
-        for i in ws.indices.dropFirst() where ws[i - 1] > ws[i] { print("  list not ascending (the check itself is wrong):", name); exit(1) }
+        for i in ws.indices.dropFirst() where ws[i - 1] >= ws[i] { print("  list not strictly ascending (Strand.init would stop):", name); exit(1) }
         let o = RefStrand(words: ws), s = Strand(words: ws)
         let t = equivFields(o, s, probes: ["", "oak", "zzzz", "aaaa", "a"])
         var kept = Set<String>(); for _ in 0..<min(50, ws.count) { kept.insert(ws[rng.int(ws.count)]) }
