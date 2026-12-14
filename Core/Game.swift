@@ -44,6 +44,8 @@ final class Stone {
     /// The kind as its ASCII code, for the kinds the night asks about (0 for any other). Found by comparing characters,
     /// so `kindCode == UInt8(ascii: "R")` is `kind == "R"` whatever the character.
     fileprivate let kindCode: UInt8
+    /// What the kind gives, looked up once (`kinds` never changes).
+    private let info: KindInfo
     /// The combos this stone's powers make.
     var combos: [Synergy] { return Synergy.allCases.filter { has($0.pair.0) && has($0.pair.1) } }
     func syn(_ y: Synergy) -> Bool { return has(y.pair.0) && has(y.pair.1) }
@@ -88,6 +90,7 @@ final class Stone {
         var code: UInt8 = 0
         for u in "HBWNSKTRDX".utf8 where kind == Character(UnicodeScalar(u)) { code = u }
         kindCode = code
+        info = kinds[kind] ?? kinds["X"]!
         powerBits = Stone.bits(sig, [])
         stats()
         hp = maxhp
@@ -95,7 +98,7 @@ final class Stone {
     var power: Int { return base + (relics.contains(.signalFlags) ? (bonus * 3 + 1) / 2 : bonus) + grow }
     func stats() {
         let P = power
-        let k = kinds[kind] ?? kinds["X"]!
+        let k = info
         let oldMax = maxhp
         maxhp = pyRound(Double(12 + 4 * P) * k.health * (relics.contains(.ballast) ? 1.5 : 1) * (cursed ? 0.75 : 1)) + hpAdd
         atk = k.attack > 0 ? max(1, pyRound((1 + Double(P) * 0.5) * k.attack)) + atkAdd : 0
@@ -179,25 +182,6 @@ private struct ComboBits {
     static func of(_ y: Synergy) -> UInt32 { let p = y.pair; return p.0.bit | p.1.bit }
 }
 
-/// What one beat carries from step to step. A value handed on `inout`, so nothing in it is a class property.
-private struct Beat {
-    var ev: [NightEvent] = []
-    // the curios the night asks about
-    var blotter = false, obscene = false, wreckersLuck = false, skewering = false, replenishing = false, sheathing = false
-    /// The erasures as last read: who they are, where each stands and whether it is rubbed out. A landmark looking for
-    /// a target reads these and touches no erasure. `stale` once one has died, split or been pushed: `Game.look` reads again.
-    var seen: [Gap] = []
-    var at: [Cell] = []
-    var gone: [Bool] = []
-    var stale = true
-    /// A rubbed-out erasure is still in `gaps`.
-    var sawDead = false
-    /// The erasures within one landmark's range, with what orders them.
-    var inR: [(d: Int, hp: Int, gap: Gap)] = []
-    /// The landmarks that weaken blows struck near them.
-    var weak: [(stone: Stone, c: Int, r: Int, reach: Double)] = []
-}
-
 enum NightEvent {
     case shot(from: Cell, to: Cell, splash: Bool)
     case struck(stone: Cell)
@@ -216,6 +200,43 @@ struct DawnReport {
     var lost: [String] = []
     var gained: [String: Int] = [:]
     var grew = 0
+}
+
+/// What one beat carries from step to step. A value handed on `inout`, so nothing in it is a class property; the game
+/// keeps it between beats, so its lists keep their room and a beat allocates nothing but the events it returns.
+private struct Beat {
+    var ev: [NightEvent] = []
+    // the curios the night asks about
+    var blotter = false, obscene = false, wreckersLuck = false, skewering = false, replenishing = false, sheathing = false
+    /// The erasures as last read: who they are and, for each of them, where it stands and whether it is rubbed out
+    /// (`at` and `gone` may be longer than `seen`; what lies beyond is left over). A landmark looking for a target reads
+    /// these and touches no erasure. `stale` once one has died, split or been pushed: `Game.look` reads again. While the
+    /// landmarks act erasures are only ever added at the end, so a place in `seen` stays the same erasure's.
+    var seen: [Gap] = []
+    var at: [Cell] = []
+    var gone: [Bool] = []
+    var stale = true
+    /// A rubbed-out erasure is still in `gaps`.
+    var sawDead = false
+    /// The erasures within one landmark's range (by their place in `seen`), with what orders them.
+    var inR: [(d: Int, hp: Int, i: Int)] = []
+    /// The landmarks that weaken blows struck near them.
+    var weak: [(stone: Stone, c: Int, r: Int, reach: Double)] = []
+
+    mutating func add(_ e: NightEvent) {
+        if ev.isEmpty { ev.reserveCapacity(16) }
+        ev.append(e)
+    }
+    @inline(__always) mutating func note(_ i: Int, _ p: Cell, _ dead: Bool) {
+        if i < at.count { at[i] = p; gone[i] = dead } else { at.append(p); gone.append(dead) }
+    }
+    /// Ready for the next beat: nothing is kept but room.
+    mutating func clear() {
+        ev = []; seen = []
+        if !weak.isEmpty { weak.removeAll(keepingCapacity: true) }
+        blotter = false; obscene = false; wreckersLuck = false; skewering = false; replenishing = false; sheathing = false
+        stale = true; sawDead = false
+    }
 }
 
 final class Game {
@@ -265,6 +286,7 @@ final class Game {
     var nodeStock: [Cell: Int] = [:]
     private var pendingField = false
     private let combo = ComboBits()
+    private var scratch = Beat()
     static let nodeSize = 40
     /// Worked-out resource tiles times nights held.
     var score: Int { return depleted * max(0, phase == .won || phase == .dawn ? night : night - 1) }
@@ -275,7 +297,7 @@ final class Game {
     // night state
     private var queues: [(Cell, [Int])] = []
     private(set) var gaps: [Gap] = []
-    /// Steps from each tile of the map, row after row, to the nearest tile beside a landmark; -1 where there is no way.
+    /// Steps from each tile of the map, row after row, to the nearest tile beside a landmark; negative where there is no way.
     private var dist = [Int](repeating: -1, count: COLS * ROWS)
     private(set) var tick = 0
     private var nextGap = 0
@@ -808,33 +830,38 @@ final class Game {
         for i in reached { d[Cell(i % COLS, i / COLS)] = steps[i] }
         return d
     }
-    /// The same field for the tiles of the map row after row (-1: no way from there), and the tiles that have a way, in the
-    /// order a breadth-first search from the landmarks reaches them. Each tile of the map is looked at a fixed number of
-    /// times: once from each landmark beside it, and once from each neighbour that has a way.
+    /// The same field for the tiles of the map row after row (negative: no way from there), and the tiles that have a
+    /// way, in the order a breadth-first search from the landmarks reaches them. Each walkable tile is given its distance
+    /// once and then looks at its four neighbours once.
     private func distances() -> (steps: [Int], reached: [Int]) {
         let codes = self.codes, grid = stoneGrid
-        var ghost = -1
-        if let g = ghostStone, g.c >= 0, g.r >= 0, g.c < COLS, g.r < ROWS { ghost = g.r * COLS + g.c }
-        var steps = [Int](repeating: -1, count: COLS * ROWS)
-        var reached: [Int] = []
-        reached.reserveCapacity(COLS * ROWS)
+        // -1: can be walked, not reached yet; -2: cannot be walked
+        var steps = [Int](repeating: -2, count: COLS * ROWS)
+        for i in 0..<(COLS * ROWS) where grid[i] == nil && (codes[i] == UInt8(ascii: ".") || codes[i] == UInt8(ascii: "=")) { steps[i] = -1 }
         // erasures take the shortest way to the nearest landmark of any kind, harvesters included
         var seeds = stones.map { $0.cell }
-        if let g = ghostStone { seeds.append(g) }
+        if let g = ghostStone {
+            seeds.append(g)
+            if g.c >= 0 && g.r >= 0 && g.c < COLS && g.r < ROWS { steps[g.r * COLS + g.c] = -2 }
+        }
+        var reached: [Int] = []
+        reached.reserveCapacity(COLS * ROWS)
         // first the tiles beside a landmark, then from each tile reached to its neighbours: east, west, south, north
-        var head = -seeds.count
-        while head < reached.count {
-            let c: Int, r: Int, d: Int
-            if head < 0 { let p = seeds[head + seeds.count]; c = p.c; r = p.r; d = 0 }
-            else { let cur = reached[head]; c = cur % COLS; r = cur / COLS; d = steps[cur] + 1 }
-            head += 1
+        for p in seeds {
             for k in 0..<4 {
-                let nc = c + (k == 0 ? 1 : k == 1 ? -1 : 0), nr = r + (k == 2 ? 1 : k == 3 ? -1 : 0)
-                if nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS { continue }
-                let i = nr * COLS + nc
-                if steps[i] >= 0 || i == ghost || grid[i] != nil || (codes[i] != UInt8(ascii: ".") && codes[i] != UInt8(ascii: "=")) { continue }
-                steps[i] = d; reached.append(i)
+                let c = p.c + (k == 0 ? 1 : k == 1 ? -1 : 0), r = p.r + (k == 2 ? 1 : k == 3 ? -1 : 0)
+                if c < 0 || r < 0 || c >= COLS || r >= ROWS { continue }
+                if steps[r * COLS + c] == -1 { steps[r * COLS + c] = 0; reached.append(r * COLS + c) }
             }
+        }
+        var head = 0
+        while head < reached.count {
+            let cur = reached[head]; head += 1
+            let c = cur % COLS, d = steps[cur] + 1
+            if c + 1 < COLS && steps[cur + 1] == -1 { steps[cur + 1] = d; reached.append(cur + 1) }
+            if c > 0 && steps[cur - 1] == -1 { steps[cur - 1] = d; reached.append(cur - 1) }
+            if cur + COLS < COLS * ROWS && steps[cur + COLS] == -1 { steps[cur + COLS] = d; reached.append(cur + COLS) }
+            if cur >= COLS && steps[cur - COLS] == -1 { steps[cur - COLS] = d; reached.append(cur - COLS) }
         }
         return (steps, reached)
     }
@@ -902,8 +929,8 @@ final class Game {
     private func broke(_ g: Gap, _ b: inout Beat) {
         let st = g.state
         if st.dead { return }
-        g.state.dead = true; kills += 1; nightKills += 1; b.ev.append(.gapGone(cell: st.p))
-        if g.kind == 3 { bossKills += 1; b.ev.append(.bossGone(cell: st.p)) }
+        g.state.dead = true; kills += 1; nightKills += 1; b.add(.gapGone(cell: st.p))
+        if g.kind == 3 { bossKills += 1; b.add(.bossGone(cell: st.p)) }
         if g.kind == 5 {
             for _ in 0..<2 { nextGap += 1; gaps.append(Gap(id: nextGap, p: st.p, hp: max(1, g.maxhp * 2 / 5), atk: max(1, g.atk * 2 / 3), every: 1, kind: 2)) }
         }
@@ -913,8 +940,7 @@ final class Game {
     private func look(_ b: inout Beat) {
         if !b.stale { return }
         b.seen = gaps
-        b.at.removeAll(keepingCapacity: true); b.gone.removeAll(keepingCapacity: true)
-        for g in b.seen { let st = g.state; b.at.append(st.p); b.gone.append(st.dead) }
+        for i in 0..<b.seen.count { let st = b.seen[i].state; b.note(i, st.p, st.dead) }
         b.stale = false
     }
     private func hurt(_ g: Gap, _ d0: Int, _ src: Stone, _ bits: UInt32, _ b: inout Beat) {
@@ -962,7 +988,7 @@ final class Game {
         }
         o.state = st
     }
-    /// Steps from a tile to the nearest landmark, by the field as it stands; -1 where there is no way.
+    /// Steps from a tile to the nearest landmark, by the field as it stands; negative where there is no way.
     private func steps(_ p: Cell) -> Int { return p.c < 0 || p.r < 0 || p.c >= COLS || p.r >= ROWS ? -1 : dist[p.r * COLS + p.c] }
     /// One blow from a stone, with everything its powers add to it.
     private func strike(_ s: Stone, _ bits: UInt32, _ target: Gap, _ dmg: Int, _ b: inout Beat) {
@@ -985,7 +1011,7 @@ final class Game {
                 if carries { afflict(o, d, s, bits, &b) }
             }
         }
-        b.ev.append(.shot(from: s.cell, to: tp, splash: burst))
+        b.add(.shot(from: s.cell, to: tp, splash: burst))
         hurt(target, d, s, bits, &b)
         if bits & Signature.chain.bit != 0 {
             var n = 0
@@ -995,7 +1021,7 @@ final class Game {
             for i in 0..<seen.count where n < most && !b.gone[i] && abs(b.at[i].c - tp.c) + abs(b.at[i].r - tp.r) <= 2 {
                 let o = seen[i]
                 if o === target { continue }
-                b.ev.append(.shot(from: tp, to: b.at[i], splash: false)); hurt(o, max(1, d / 2), s, bits, &b); n += 1
+                b.add(.shot(from: tp, to: b.at[i], splash: false)); hurt(o, max(1, d / 2), s, bits, &b); n += 1
                 if b.skewering && rng.int(4) == 0 { hurt(o, max(1, d / 2), s, bits, &b) }
             }
         }
@@ -1014,15 +1040,23 @@ final class Game {
         nodeStock[cell] = left - amt
         let gone = left - amt <= 0
         if gone { island.g[cell.r][cell.c] = "."; depleted += 1; terrainVersion += 1; pendingField = true }
-        b.ev.append(.harvest(cell: s.cell, kind: k, amount: amt, emptied: gone ? cell : nil))
+        b.add(.harvest(cell: s.cell, kind: k, amount: amt, emptied: gone ? cell : nil))
         if b.replenishing { s.hp = s.maxhp }
     }
     /// One beat of the night. Returns what happened, for drawing.
     func nightTick() -> [NightEvent] {
         guard phase == .night else { return [] }
+        var b = Beat()
+        swap(&b, &scratch)
+        beat(&b)
+        let ev = b.ev
+        b.clear()
+        swap(&b, &scratch)
+        return ev
+    }
+    private func beat(_ b: inout Beat) {
         tick += 1
         let tick = self.tick
-        var b = Beat()
         for r in relics {
             switch r {
             case .blotter: b.blotter = true; case .obscene: b.obscene = true; case .wreckersLuck: b.wreckersLuck = true
@@ -1045,10 +1079,11 @@ final class Game {
         // Every erasure is looked at once: where it stands now is where it will be drawn moving from, and what is alight
         // keeps burning, what is poisoned keeps failing. The same look tells the landmarks where each one stands.
         b.seen = gaps
-        for g in b.seen {
+        for i in 0..<b.seen.count {
+            let g = b.seen[i]
             var st = g.state
             st.from = st.p
-            if st.dead { g.state = st; b.sawDead = true; b.at.append(st.p); b.gone.append(true); continue }
+            if st.dead { g.state = st; b.sawDead = true; b.note(i, st.p, true); continue }
             if st.burn > 0 { st.burn -= 1; st.hp -= st.burnDmg }
             if st.poison > 0 { st.poison -= 1; st.hp -= st.poisonDmg }
             if st.pushCD > 0 { st.pushCD -= 1 }
@@ -1056,7 +1091,7 @@ final class Game {
             if g.kind == 4 && st.burn == 0 && st.poison == 0 && st.hp < g.maxhp { st.hp = min(g.maxhp, st.hp + max(1, g.maxhp / 30)) }
             g.state = st
             if st.hp <= 0 { broke(g, &b) }
-            b.at.append(st.p); b.gone.append(st.hp <= 0)
+            b.note(i, st.p, st.hp <= 0)
         }
         // a tear rubbed out just now left two scratches the reading above does not hold
         b.stale = gaps.count != b.seen.count
@@ -1092,37 +1127,53 @@ final class Game {
             var dmg = atk
             if bits & Signature.rage.bit != 0 { let hp = s.hp, maxhp = s.maxhp; dmg += atk * (maxhp - hp) / max(1, maxhp) }
             let r2 = (reach + 0.5) * (reach + 0.5)
+            let volley = bits & Signature.volley.bit != 0, pierce = bits & Signature.pierce.bit != 0
+            // Whom it strikes first: 1 the strongest, 2 the weakest, anything else the nearest (then the weaker). No two
+            // erasures share a number, so each order has exactly one first. The aim is asked once there is a choice.
+            var aim = 0, nearest = true, aimKnown = false
             for _ in 0..<strikes {
                 look(&b)
+                let seen = b.seen
+                if !(volley || pierce) {
+                    // one blow at the first in its order: picked out as the erasures are passed, no list made
+                    var first = -1, firstD = 0, firstHP = 0, hpKnown = false
+                    for i in 0..<seen.count where !b.gone[i] {
+                        let d = (b.at[i].c - sc) * (b.at[i].c - sc) + (b.at[i].r - sr) * (b.at[i].r - sr)      // straight-line distance, squared
+                        if Double(d) > r2 { continue }
+                        if first < 0 { first = i; firstD = d; continue }
+                        if !aimKnown { aim = s.aim; nearest = aim != 1 && aim != 2; aimKnown = true }
+                        if nearest && d != firstD {
+                            if d < firstD { first = i; firstD = d; hpKnown = false }
+                            continue
+                        }
+                        if !hpKnown { firstHP = seen[first].hp; hpKnown = true }
+                        let hp = seen[i].hp
+                        if hp != firstHP ? (aim == 1 ? hp > firstHP : hp < firstHP) : seen[i].id < seen[first].id { first = i; firstD = d; firstHP = hp }
+                    }
+                    if first < 0 { break }
+                    strike(s, bits, seen[first], dmg, &b)
+                    continue
+                }
                 b.inR.removeAll(keepingCapacity: true)
-                for i in 0..<b.at.count where !b.gone[i] {
-                    let d = (b.at[i].c - sc) * (b.at[i].c - sc) + (b.at[i].r - sr) * (b.at[i].r - sr)      // straight-line distance, squared
-                    if Double(d) <= r2 { b.inR.append((d, 0, b.seen[i])) }
+                for i in 0..<seen.count where !b.gone[i] {
+                    let d = (b.at[i].c - sc) * (b.at[i].c - sc) + (b.at[i].r - sr) * (b.at[i].r - sr)
+                    if Double(d) <= r2 { b.inR.append((d, 0, i)) }
                 }
                 if b.inR.isEmpty { break }
-                let volley = bits & Signature.volley.bit != 0, pierce = bits & Signature.pierce.bit != 0
                 if b.inR.count > 1 {
-                    // Whom it strikes first: the nearest, the strongest or the weakest. No two erasures share a number, so
-                    // each order has one first: where only that one is struck it is picked out, otherwise all are ordered.
-                    for j in b.inR.indices { b.inR[j].hp = b.inR[j].gap.hp }
-                    let aim = s.aim
-                    func before(_ x: (d: Int, hp: Int, gap: Gap), _ y: (d: Int, hp: Int, gap: Gap)) -> Bool {
-                        if aim == 1 { return x.hp != y.hp ? x.hp > y.hp : x.gap.id < y.gap.id }
-                        if aim == 2 { return x.hp != y.hp ? x.hp < y.hp : x.gap.id < y.gap.id }
-                        return x.d != y.d ? x.d < y.d : (x.hp != y.hp ? x.hp < y.hp : x.gap.id < y.gap.id)
-                    }
-                    if volley || pierce { b.inR.sort(by: before) }
-                    else {
-                        var first = 0
-                        for j in 1..<b.inR.count where before(b.inR[j], b.inR[first]) { first = j }
-                        b.inR.swapAt(0, first)
+                    if !aimKnown { aim = s.aim; nearest = aim != 1 && aim != 2; aimKnown = true }
+                    let aim = aim, nearest = nearest
+                    for j in b.inR.indices { b.inR[j].hp = seen[b.inR[j].i].hp }
+                    b.inR.sort { x, y in
+                        if nearest && x.d != y.d { return x.d < y.d }
+                        return x.hp != y.hp ? (aim == 1 ? x.hp > y.hp : x.hp < y.hp) : seen[x.i].id < seen[y.i].id
                     }
                 }
                 let n = volley ? min(3, b.inR.count) : 1
                 let each = n > 1 ? max(1, dmg * 6 / 10) : dmg
                 // the blows change who stands where, but not whom this landmark chose
-                for k in 0..<n { let g = b.inR[k].gap; strike(s, bits, g, each, &b) }
-                if pierce && b.inR.count > n { let g = b.inR[n].gap; strike(s, bits, g, each, &b) }
+                for k in 0..<n { strike(s, bits, seen[b.inR[k].i], each, &b) }
+                if pierce && b.inR.count > n { strike(s, bits, seen[b.inR[n].i], each, &b) }
             }
         }
         if pendingField { pendingField = false; dist = distances().steps }
@@ -1163,14 +1214,15 @@ final class Game {
                 if g.kind == 3 { blow = min(blow, max(1, s.maxhp / 4)) }
                 let hp = s.hp - (s.powerBits & Signature.armour.bit != 0 ? max(1, blow * 2 / 3) : blow)
                 s.hp = hp
-                b.ev.append(.struck(stone: s.cell))
+                b.add(.struck(stone: s.cell))
                 let thorn = s.thorn
                 if thorn > 0 {
                     g.state.hp = st.hp - thorn; s.dealt += thorn
                     if st.hp - thorn <= 0 { broke(g, &b) }
                 } else if st.hp <= 0 { broke(g, &b) }
                 if hp <= 0 {
-                    removeStone(s); changed = true; nightLost.append(s.word); b.ev.append(.stoneLost(cell: s.cell, word: s.word))
+                    grid = []       // the only holder of the table while a landmark is taken off it
+                    removeStone(s); changed = true; nightLost.append(s.word); b.add(.stoneLost(cell: s.cell, word: s.word))
                     grid = stoneGrid; b.weak.removeAll { $0.stone === s }
                 }
                 continue
@@ -1205,9 +1257,10 @@ final class Game {
             if let blocker = stoneOn(step) {
                 // a stone in the way of a silence with no other route is struck, whatever it is
                 blocker.hp -= g.atk
-                b.ev.append(.struck(stone: blocker.cell))
+                b.add(.struck(stone: blocker.cell))
                 if blocker.hp <= 0 {
-                    removeStone(blocker); changed = true; nightLost.append(blocker.word); b.ev.append(.stoneLost(cell: blocker.cell, word: blocker.word))
+                    grid = []
+                    removeStone(blocker); changed = true; nightLost.append(blocker.word); b.add(.stoneLost(cell: blocker.cell, word: blocker.word))
                     grid = stoneGrid; b.weak.removeAll { $0.stone === blocker }
                 }
             }
@@ -1215,14 +1268,13 @@ final class Game {
             else if "#Tw~osg".utf8.contains(ch) && step.c >= 0 && step.r >= 0 && step.c < COLS && step.r < ROWS {
                 let left = (blockHP[step] ?? 24) - g.atk
                 blockHP[step] = left
-                if left <= 0 { island.g[step.r][step.c] = "."; changed = true; terrainVersion += 1; b.ev.append(.unmade(cell: step)) }
+                if left <= 0 { island.g[step.r][step.c] = "."; changed = true; terrainVersion += 1; b.add(.unmade(cell: step)) }
             } else if ch == UInt8(ascii: "X") { g.p = step }
         }
         if b.sawDead { gaps.removeAll { $0.dead } }
         if changed { rebearing(); self.dist = distances().steps }
-        if self.stones.isEmpty { phase = .lost; finishReport(); return b.ev }
+        if self.stones.isEmpty { phase = .lost; finishReport(); return }
         if gaps.isEmpty && gapsToCome == 0 { dawn() }
-        return b.ev
     }
     private func finishReport() {
         report = DawnReport()
