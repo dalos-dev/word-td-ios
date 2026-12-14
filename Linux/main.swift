@@ -43,3 +43,4 @@ if let i = args.firstIndex(of: "art"), args.count > i + 1 {
 if args.contains("equiv_strand") { equivStrand() }
 if args.contains("equiv_words") { equivWords() }
 if let i = args.firstIndex(of: "shots"), args.count > i + 1 { uiShots(args[i + 1], safe: args.count > i + 2 ? Double(args[i + 2]) ?? 38 : 38); exit(0) }
+if let i = args.firstIndex(of: "equiv_pictures") { equivPictures(Array(args[(i + 1)...])) }

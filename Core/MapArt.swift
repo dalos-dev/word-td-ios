@@ -22,16 +22,17 @@ enum Pal {
 func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
     let T = TILE
     let cv = Canvas(MAP_W, MAP_H, fill: Pal.sea)
-    func at(_ c: Int, _ r: Int) -> Character { return isl.at(c, r) }
-    func land(_ c: Int, _ r: Int) -> Bool { return at(c, r) != "~" }
+    // the tile letters as bytes: each letter is compared once here, with the same ==, and not again for every use
+    let tiles = TileCodes(isl)
+    func at(_ c: Int, _ r: Int) -> UInt8 { return tiles.at(c, r) }
     func xy(_ c: Int, _ r: Int) -> (Int, Int) { return (MAP_X0 + c * T, r * T) }
-    func isIn(_ ch: Character, _ set: String) -> Bool { return set.contains(ch) }
+    func wet(_ code: UInt8) -> Bool { return code == TileCode.water || code == TileCode.sea }
 
-    let groundKind = paintGround(cv, isl)
+    let groundKind = paintGround(cv, tiles)
     for r in 0..<ROWS {
-        for c in 0..<COLS where at(c, r) == "=" {
+        for c in 0..<COLS where at(c, r) == TileCode.bridge {
             let (x, y) = xy(c, r)
-            if isIn(at(c, r - 1), "w~") || isIn(at(c, r + 1), "w~") {
+            if wet(at(c, r - 1)) || wet(at(c, r + 1)) {
                 cv.rect(x - 3, y + 3, T + 6, T - 6, Pal.out); cv.rect(x - 2, y + 4, T + 4, T - 8, Pal.wdM)
                 var k = x - 2
                 while k < x + T + 2 { cv.rect(k, y + 4, 1, T - 8, Pal.wdD); cv.rect(k + 1, y + 4, 3, 1, Pal.wdL); k += 5 }
@@ -51,7 +52,7 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
         for c in 0..<COLS {
             let (x, y) = xy(c, r)
             let ch = at(c, r)
-            if ch == "g" {
+            if ch == TileCode.glass {
                 // shells left by the tide: pale, each with its shadow to the south-east
                 let cols = [RGB(0xf2ead8), RGB(0xe6c4bc), RGB(0xd2b294)]
                 for i in 0..<6 {
@@ -63,8 +64,8 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
             }
         }
     }
-    let rockMask = paintMasses(cv, isl)
-    lightIsland(cv, isl, kind: groundKind, rock: rockMask)
+    let rockMask = paintMasses(cv, tiles)
+    lightIsland(cv, tiles, kind: groundKind, rock: rockMask)
     // pines: three tiers each, lit down the north-west side, dark under every skirt
     func pine(_ x: Int, _ y: Int, _ s: Double) {
         let lt = RGB(0x6f9079), md = RGB(0x486a5e), dk = RGB(0x2d4a4a), ol = RGB(0x1c2f35)
@@ -88,13 +89,13 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
         cv.set(x + 1, y - h - 1, lt)
     }
     for r in 0..<ROWS {
-        for c in 0..<COLS where at(c, r) == "T" {
+        for c in 0..<COLS where at(c, r) == TileCode.pine {
             let (x, y) = xy(c, r)
             pine(x + 6, y + 13, 0.9); pine(x + 17, y + 22, 1.05)
         }
     }
     // timber lies as driftwood on the sand
-    for r in 0..<ROWS { for c in 0..<COLS where isl.at(c, r) == "s" {
+    for r in 0..<ROWS { for c in 0..<COLS where at(c, r) == TileCode.salt {
         let (x, y) = xy(c, r)
         for (i, ly) in [4, 11, 17].enumerated() {
             let lx = x + [3, 6, 2][i], ln = [17, 15, 19][i]
@@ -107,7 +108,7 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
     let paperC = night ? RGB(0xb9c6cc) : Pal.paper, paperFar = night ? RGB(0xa9b8c0) : RGB(0xe2dac4), ghostC = night ? RGB(0xa3b2ba) : Pal.ghost
     // the blank on whichever sides this island has it
     for r in 0..<ROWS {
-        for c in 0..<COLS where at(c, r) == "X" {
+        for c in 0..<COLS where at(c, r) == TileCode.blank {
             let (x, y) = xy(c, r)
             cv.rect(x - (c == 0 ? MAP_X0 : 0), y, T + (c == COLS - 1 ? 8 : 0), T, paperC)
             var k = 0
@@ -115,25 +116,57 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
         }
     }
     // the unwritten edge does not end at a line: the island thins into it, pixel by pixel
-    do {
-        var blank = [Bool](repeating: false, count: MAP_W * MAP_H)
-        var any = false
-        for y in 0..<MAP_H { for x in 0..<MAP_W where at((x - MAP_X0) >= 0 ? (x - MAP_X0) / T : -1, y / T) == "X" || (x < MAP_X0 && at(0, y / T) == "X") { blank[y * MAP_W + x] = true; any = true } }
-        if any {
-            let d = distanceField(MAP_W, MAP_H, blank)
-            let b8: [Int] = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
-            let reach = 46.0
-            for y in 0..<MAP_H { for x in 0..<MAP_W {
-                let dd = Double(d[y * MAP_W + x])
+    thinIntoBlank(cv, tiles, paperC, paperFar)
+    return cv
+}
+
+/// The flecks of paper that carry the blank a little way into the island: denser the nearer the blank.
+/// A pixel is touched only when it lies within `reach` (46) of a blank pixel, so the distance to the blank is worked out, and the
+/// pixels are visited, only on tiles within two tiles of a blank one: every pixel within 46 steps of a blank pixel is on such a
+/// tile (or in the margin beside it), and there the passes give the distances up to 46 exactly (chamferPasses (2), (3), K = 46).
+private func thinIntoBlank(_ cv: Canvas, _ tiles: TileCodes, _ paperC: RGB, _ paperFar: RGB) {
+    let W = MAP_W, H = MAP_H, T = TILE
+    // per tile row, the pixel columns to visit: the tiles within two of a blank tile, joined into spans
+    var spans = [[(Int, Int)]](repeating: [], count: ROWS)
+    var any = false
+    for r in 0..<ROWS {
+        var c = 0
+        while c < COLS {
+            var near = false
+            for rr in max(0, r - 2)...min(ROWS - 1, r + 2) { for cc in max(0, c - 2)...min(COLS - 1, c + 2) where tiles.grid[rr * COLS + cc] == TileCode.blank { near = true } }
+            if !near { c += 1; continue }
+            // the margins left of the first tile and right of the last belong to those tiles' spans
+            let x0 = c == 0 ? 0 : MAP_X0 + c * T, x1 = c == COLS - 1 ? W : MAP_X0 + (c + 1) * T
+            if let last = spans[r].last, last.1 == x0 { spans[r][spans[r].count - 1].1 = x1 } else { spans[r].append((x0, x1)) }
+            any = true; c += 1
+        }
+    }
+    if !any { return }
+    let d = UnsafeMutablePointer<Float>.allocate(capacity: W * H)
+    defer { d.deallocate() }
+    // the blank is the X tiles, and the margin left of an X tile in the first column
+    startDistances(d, tiles, spans, inside: TileCode.blank, leftMargin: true)
+    chamferPasses(d, W, H, spans: spans, rowHeight: T)
+    let b8: [Int] = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
+    let reach = 46.0
+    let near = pixelWord(paperC), far = pixelWord(paperFar)
+    var n14 = NoiseRows(14, 97, 0, W)
+    defer { n14.free() }
+    cv.px.withUnsafeMutableBytes { raw in
+        let pix = raw.baseAddress!
+        for y in 0..<H {
+            if spans[y / T].isEmpty { continue }
+            n14.setRow(y)
+            for s in spans[y / T] { for x in s.0..<s.1 {
+                let dd = Double(d[y * W + x])
                 if dd <= 0 || dd > reach { continue }
                 // coarse cells, so it goes in flecks and not in a haze
                 let cx = x / 2, cy = y / 2
-                let t = 1 - dd / reach + (smoothNoise(x, y, 14, 97) - 0.5) * 0.5
-                if t * t > (Double(b8[(cy & 7) * 8 + (cx & 7)]) + 0.5) / 64 { cv.set(x, y, dd < 10 ? paperC : paperFar) }
+                let t = 1 - dd / reach + (n14.value(x) - 0.5) * 0.5
+                if t * t > (Double(b8[(cy & 7) * 8 + (cx & 7)]) + 0.5) / 64 { storePixel(pix, y * W + x, dd < 10 ? near : far) }
             } }
         }
     }
-    return cv
 }
 
 /// A small flat chart of an island for the logbook: one block per tile.
