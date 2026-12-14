@@ -9,6 +9,8 @@ import Foundation
 // island itself (Island, generateIsland) and the constants TILE, MAP_X0, MAP_W, MAP_H, COLS, ROWS.
 // The second half paints islands with both and compares the pictures byte for byte.
 // Changed since the copy (quality package Q3), each only because the same thing was deleted from Core and listed here:
+//   - Core's `distanceField` (the box passes over the whole field) had no caller left in Core and lives below, beside the check
+//     that compares it with refDistanceField. The parts are painted through TileCodes(isl): the Island-taking forms are gone.
 //   - RefCanvas.polygon has no `outline` parameter (Canvas.polygon's was never passed in Core or iOS; only this check passed it).
 //   - RefCanvas.ring is gone, with the one line here that compared it (Canvas.ring had no caller in Core or iOS).
 //   - refRenderIsland has no `night` parameter and no night branch (no caller in Core ever passed it; the night comparison went too).
@@ -613,6 +615,16 @@ private struct PicTally {
     }
 }
 
+/// Distance in pixels from every pixel to the nearest pixel where `inside` is true: Core's box passes run over the whole field.
+/// This stood in Core/Ground.swift until the painters stopped calling it; the check below compares it with refDistanceField.
+func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
+    if w <= 0 || h <= 0 { return [Float](repeating: 9999, count: w * h) }
+    var d = [Float](repeating: 9999, count: w * h)
+    for i in 0..<(w * h) where inside[i] { d[i] = 0 }
+    d.withUnsafeMutableBufferPointer { p in if let base = p.baseAddress { chamferPasses(base, w, h, x0: 0, x1: w, y0: 0, y1: h) } }
+    return d
+}
+
 /// The grid of Island.swift's private fallbackIsland, built by hand: generateIsland returns it only after 400 failed attempts.
 private func picFallbackIsland(_ tier: Int) -> Island {
     var g = [[Character]](repeating: [Character](repeating: ".", count: COLS), count: ROWS)
@@ -752,11 +764,11 @@ func equivPictures(_ rest: [String]) {
         // the parts on their own, as exported: what they paint and what they return
         if n % 4 == 0 || n >= fromWords {
             let a = RefCanvas(MAP_W, MAP_H, fill: RefPal.sea), b = Canvas(MAP_W, MAP_H, fill: Pal.sea)
-            let ka = refPaintGround(a, isl), kb = paintGround(b, isl)
+            let ka = refPaintGround(a, isl), kb = paintGround(b, TileCodes(isl))
             parts += 2; if ka != kb { partsDifferent += 1 }; if a.px != b.px { partsDifferent += 1 }
-            let ra = refPaintMasses(a, isl), rb = paintMasses(b, isl)
+            let ra = refPaintMasses(a, isl), rb = paintMasses(b, TileCodes(isl))
             parts += 2; if ra != rb { partsDifferent += 1 }; if a.px != b.px { partsDifferent += 1 }
-            refLightIsland(a, isl, kind: ka, rock: ra); lightIsland(b, isl, kind: kb, rock: rb)
+            refLightIsland(a, isl, kind: ka, rock: ra); lightIsland(b, TileCodes(isl), kind: kb, rock: rb)
             parts += 1; if a.px != b.px { partsDifferent += 1 }
         }
     }

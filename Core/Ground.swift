@@ -17,18 +17,10 @@ func smoothNoise(_ x: Int, _ y: Int, _ scale: Int, _ s: Int = 0) -> Double {
 }
 private let bayer4: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { (Double($0) + 0.5) / 16 }
 
-/// Distance in pixels from every pixel to the nearest pixel where `inside` is true (two-pass chamfer).
-func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
-    if w <= 0 || h <= 0 { return [Float](repeating: 9999, count: w * h) }
-    return [Float](unsafeUninitializedCapacity: w * h) { d, n in
-        for i in 0..<(w * h) { d[i] = inside[i] ? 0 : 9999 }
-        chamferPasses(d.baseAddress!, w, h, x0: 0, x1: w, y0: 0, y1: h)
-        n = w * h
-    }
-}
-
-/// The two chamfer passes of `distanceField` over the box x0..<x1, y0..<y1 of a w x h field `d` that already holds its starting
-/// values (0 inside, 9999 elsewhere). Over the whole field this is distanceField. Every pixel takes the least of its own value
+/// Distance in pixels from every pixel to the nearest inside pixel, by two chamfer passes over the box x0..<x1, y0..<y1 of a
+/// w x h field `d` that already holds its starting values (0 inside, 9999 elsewhere). Over the whole field this is the plain
+/// distance field (`distanceField`, kept in Linux/equiv_pictures.swift for the comparison with the old one).
+/// Every pixel takes the least of its own value
 /// and each neighbour's value plus 1 (beside) or 1.4142 (diagonal): first the neighbours left and above, top row first, then the
 /// neighbours right and below, bottom row first. The least of a set of Floats (none NaN, none below 0) does not depend on the
 /// order they are tried in, and each sum has the same two operands as in the plain loop, so the values are the same bit for bit.
@@ -259,8 +251,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 /// Sea, shore, sand, grass and river, painted pixel by pixel from how far each pixel lies from the water:
 /// a coast that wanders instead of following the grid, depth bands in the sea, a low cliff where land faces south.
 /// `cv` must be MAP_W x MAP_H.
-@discardableResult func paintGround(_ cv: Canvas, _ isl: Island) -> [UInt8] { return paintGround(cv, TileCodes(isl)) }
-
+///
 /// One pass over the picture. For every pixel in turn, left to right and top row first: what it is (land, sea or river, after the
 /// coast has been worn back), its ground colour, the rock face if land stands just above it, and the turf detail. The plain
 /// painter did these as four passes; a pixel's result in each pass depends only on values of its own pixel and on `kind` of
@@ -433,8 +424,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 
 /// Rock outcrops and ink seeps, shaped from how deep each pixel sits inside its patch so they read as masses, not tiles.
 /// `cv` must be MAP_W x MAP_H.
-@discardableResult func paintMasses(_ cv: Canvas, _ isl: Island) -> [Bool] { return paintMasses(cv, TileCodes(isl)) }
-
+///
 /// Both masses are painted only on their own tiles. A pixel's depth in its patch is its distance to the nearest pixel outside
 /// the patch: a pixel on another tile is outside the patch (distance 0, nothing painted, not rock), and passes over the patch's
 /// tiles alone give the distances there exactly (chamferPasses: every pixel that is not visited starts at 0).
@@ -567,7 +557,6 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 /// One light for the whole island: low, from the north-west. Whatever stands higher throws its shadow to the south-east,
 /// in one shadow colour, and the ground warms toward the light and cools away from it.
 let SHADOW_K = (0.72, 0.77, 0.90)
-func lightIsland(_ cv: Canvas, _ isl: Island, kind: [UInt8], rock: [Bool]) { lightIsland(cv, TileCodes(isl), kind: kind, rock: rock) }
 
 /// A pixel of height h below 11 is in shadow when, for some k in 1...11, the pixel k to the left and (k + 1) / 2 up is inside the
 /// picture and stands at least k higher. Heights are 0 (water), 3 (land), 11 (rock) and 13 (pine crowns), so:
