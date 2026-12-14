@@ -15,9 +15,12 @@ final class Strand {
     private var indexOf: [String: Int] = [:]
     private var tiers: [UInt8]
 
-    init(lex: Lexicon) {
+    convenience init(lex: Lexicon) { self.init(words: lex.stoneWords) }
+
+    /// `ws` in ascending order, as `Lexicon.stoneWords` is.
+    init(words ws: [String]) {
         let W = Strand.W, H = Strand.H
-        words = lex.stoneWords
+        words = ws
         let n = words.count
         tiers = words.map { UInt8(wordTier($0)) }
         pixelOf = [Int32](repeating: -1, count: n)
