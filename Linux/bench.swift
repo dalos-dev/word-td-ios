@@ -744,6 +744,91 @@ let benchCases: [BenchCase] = [
             return n
         }
     },
+    // ---- package D: the rules engine ----
+    BenchCase(name: "game_at_grid", reps: 200) {
+        // every tile of the map asked once through Game.at, as a frame asks. Units: tiles.
+        let g = Game(lex: loadLex(), word: "oak")
+        return { t in t.region { var n = 0; for r in 0..<ROWS { for c in 0..<COLS where g.at(c, r) == "." { n += 1 } }; benchSink &+= n }; return COLS * ROWS }
+    },
+    BenchCase(name: "game_routes", reps: 50) {
+        // the route preview while a landmark is dragged over the map: Game.routes with a ghost on one tile. Units: lanes.
+        let lex = loadLex(); let g = Game(lex: lex, word: "zephyr")
+        let w = lex.spellable(g.rack).best!
+        let m = g.island.paths[0][g.island.paths[0].count * 2 / 3]
+        var set = false
+        for dr in -2...2 { for dc in -2...2 where !set && g.isOpen(m.c + dc, m.r + dr) { set = g.place(w, m.c + dc, m.r + dr) == nil } }
+        check(set && g.island.lanes.count == 4, "bench: routes scene")
+        return { t in t.region { benchKeep(g.routes(ifStoneAt: Cell(m.c + 1, m.r))) }; return g.island.lanes.count }
+    },
+    BenchCase(name: "probe_night_count", reps: 5) {
+        // The counted work of night_tick's own scene and nothing else (docs/NOTES.md, package D): on every beat one read of
+        // each erasure in play, one read of each landmark that can attack, one append for each event the beat returned,
+        // and one store for each walkable tile on the beats where a landmark or a tile changed and the distance field
+        // was built again. An empirical figure for this toolchain, not a proof about any other program.
+        let lex = loadLex()
+        // the game benchTraceGame plays, once more, with its scene written down beat by beat
+        let gm = Game(lex: lex, word: "oak")
+        var scene: [(erasures: Int, attackers: Int, events: Int, cells: Int)] = []
+        var rebuilds = 0
+        while gm.phase == .day {
+            for _ in 0..<2 {
+                var best: String? = nil
+                for w in lex.stoneWords where w.count <= 5 && gm.canSpell(w) { if best == nil || gm.power(w) > gm.power(best!) { best = w } }
+                guard let w = best else { break }
+                var spot: Cell? = nil
+                for s in gm.stones { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
+                if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]; for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
+                if let t = spot { _ = gm.place(w, t.c, t.r) }
+            }
+            gm.beginNight()
+            while gm.phase == .night {
+                let live = gm.gaps.filter { !$0.dead }.count, coming = gm.gapsToCome
+                let attackers = gm.stones.filter { $0.atk > 0 }.count
+                let ev = gm.nightTick()
+                var lost = 0, unmade = 0, emptied = 0
+                for e in ev {
+                    switch e {
+                    case .stoneLost: lost += 1
+                    case .unmade: unmade += 1
+                    case .harvest(_, _, _, let tile): if tile != nil { emptied += 1 }
+                    default: break
+                    }
+                }
+                var walkable = 0
+                for r in 0..<ROWS { for c in 0..<COLS where gm.walk(c, r) { walkable += 1 } }
+                var cells = 0
+                if emptied > 0 { cells += walkable - lost - unmade; rebuilds += 1 }      // built again before the erasures moved
+                if lost + unmade > 0 { cells += walkable; rebuilds += 1 }                // and again after them
+                scene.append((live + coming - gm.gapsToCome, attackers, ev.count, cells))
+            }
+            if gm.phase == .dawn { gm.nextDay() }
+        }
+        check(scene.count == benchTraceGame(lex, "oak", bot: through, engine: through, tick: through).0, "bench: the probe's scene is night_tick's")
+        var te = 0, ta = 0, tv = 0, tc = 0, most = 1
+        for s in scene { te += s.erasures; ta += s.attackers; tv += s.events; tc += s.cells; most = max(most, s.erasures, s.attackers) }
+        print("probe_night_count scene: beats \(scene.count), erasures in play \(te), landmarks able to attack \(ta), events \(tv), field rebuilds \(rebuilds) with \(tc) walkable tiles")
+        let gaps = (0..<most).map { Gap(id: $0, p: Cell(0, 0), hp: 1, atk: 1, every: 1, kind: 0) }
+        let stones = (0..<most).map { Stone(word: "oak", c: $0, r: 0, kind: "W") }
+        let event = NightEvent.gapGone(cell: Cell(0, 0))
+        var field = [Int](repeating: 0, count: COLS * ROWS)
+        return { t in
+            t.region {
+                var sum = 0
+                for s in scene {
+                    for i in 0..<s.erasures { sum &+= gaps[i].hp }
+                    for i in 0..<s.attackers { sum &+= stones[i].atk }
+                    if s.events > 0 {
+                        var ev: [NightEvent] = []
+                        for _ in 0..<s.events { ev.append(event) }
+                        benchKeep(ev)
+                    }
+                    for i in 0..<s.cells { field[i % (COLS * ROWS)] = i }
+                }
+                benchSink &+= sum &+ field[0]
+            }
+            return scene.count
+        }
+    },
 ]
 
 func bench(_ name: String) {
