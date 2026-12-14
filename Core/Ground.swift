@@ -144,7 +144,7 @@ struct NoiseRows {
     init(_ scale: Int, _ seed: Int, _ xa: Int, _ xb: Int) {
         precondition(scale > 0 && xa >= 0 && xa <= xb)
         self.scale = scale; self.seed = seed; self.xa = xa; self.xb = xb
-        top = .allocate(capacity: max(1, xb)); bot = .allocate(capacity: max(1, xb))
+        top = .allocate(capacity: xb + scale); bot = .allocate(capacity: xb + scale)
         u = .allocate(capacity: scale); omu = .allocate(capacity: scale)
         lattice = .allocate(capacity: xb / scale + 2)
         for r in 0..<scale {
@@ -155,15 +155,20 @@ struct NoiseRows {
     }
     func free() { top.deallocate(); bot.deallocate(); u.deallocate(); omu.deallocate(); lattice.deallocate() }
 
+    /// row[x] = a * (1 - ux) + b * ux for lattice row g. Whole lattice cells are filled (so a little outside xa..<xb), one
+    /// remainder at a time: for a fixed remainder the two factors are fixed and the loop only walks the lattice values.
     private func fill(_ row: UnsafeMutablePointer<Double>, _ g: Int) {
         if xa >= xb { return }
         let g0 = xa / scale, g1 = (xb - 1) / scale
         for gx in g0...(g1 + 1) { lattice[gx] = hash2(gx, g, seed) }
-        var x = xa, r = xa % scale
-        for gx in g0...g1 {
-            let a = lattice[gx], b = lattice[gx + 1], end = min(xb, (gx + 1) * scale)
-            while x < end { row[x] = a * omu[r] + b * u[r]; x &+= 1; r &+= 1 }
-            r = 0
+        for r in 0..<scale {
+            let keep = omu[r], take = u[r]
+            var x = g0 * scale + r, a = lattice[g0]
+            for gx in g0...g1 {
+                let b = lattice[gx &+ 1]
+                row[x] = a * keep + b * take
+                a = b; x &+= scale
+            }
         }
     }
     /// Move to the picture row whose smoothNoise y is `y`.
@@ -223,15 +228,20 @@ func tileSpans(_ tiles: TileCodes, _ wanted: (UInt8) -> Bool) -> [[(Int, Int)]] 
     return spans
 }
 
-/// Starting values of a distance field for passes over `spans`: 0 where `inside(code, x, tileRow)`, 9999 elsewhere, set on the
-/// spans and one pixel round them, which is as far as the passes read.
-func startDistances(_ d: UnsafeMutablePointer<Float>, _ tiles: TileCodes, _ spans: [[(Int, Int)]], _ inside: (UInt8, Int, Int) -> Bool) {
-    let W = MAP_W, H = MAP_H, T = TILE
+/// Starting values of a distance field for passes over `spans`, set on the spans and one pixel round them, which is as far as
+/// the passes read: 0 on the inside pixels, 9999 elsewhere. Inside are the pixels on a `code` tile, or with `complement` the
+/// pixels not on one; with `leftMargin` also the margin left of a first-column tile that is inside.
+func startDistances(_ d: UnsafeMutablePointer<Float>, _ tiles: TileCodes, _ spans: [[(Int, Int)]], inside code: UInt8, complement: Bool = false, leftMargin: Bool = false) {
+    let W = MAP_W, H = MAP_H, T = TILE, X0 = MAP_X0
+    let onCode: Float = complement ? 9999 : 0, offCode: Float = complement ? 0 : 9999
     tiles.rows.withUnsafeBufferPointer { codes in
         for y in 0..<H {
             let r = y / T, row = codes.baseAddress! + r * W
+            let marginInside = leftMargin && (tiles.grid[r * COLS] == code) != complement
             for rr in max(0, (y - 1) / T)...min(ROWS - 1, (y + 1) / T) { for s in spans[rr] {
-                for x in max(0, s.0 - 1)..<min(W, s.1 + 1) { d[y * W + x] = inside(row[x], x, r) ? 0 : 9999 }
+                let x0 = max(0, s.0 - 1), x1 = min(W, s.1 + 1)
+                for x in x0..<x1 { d[y * W + x] = row[x] == code ? onCode : offCode }
+                if marginInside && x0 < X0 { for x in x0..<min(x1, X0) { d[y * W + x] = 0 } }
             } }
         }
     }
@@ -438,7 +448,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
     }
     /// The distance from every pixel on the spans to the nearest pixel not on a `code` tile.
     func depthInPatch(_ code: UInt8, _ spans: [[(Int, Int)]], _ d: UnsafeMutablePointer<Float>) {
-        startDistances(d, tiles, spans) { c, _, _ in c != code }
+        startDistances(d, tiles, spans, inside: code, complement: true)
         chamferPasses(d, W, H, spans: spans, rowHeight: T)
     }
     let d = UnsafeMutablePointer<Float>.allocate(capacity: N)
