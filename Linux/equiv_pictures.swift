@@ -9,6 +9,8 @@ import Foundation
 // island itself (Island, generateIsland) and the constants TILE, MAP_X0, MAP_W, MAP_H, COLS, ROWS.
 // The second half paints islands with both and compares the pictures byte for byte.
 // Changed since the copy (quality package Q3), each only because the same thing was deleted from Core and listed here:
+//   - Core's `distanceField` had no caller left in Core and is gone; the check runs Core's box passes over the whole field
+//     itself and compares that with refDistanceField. The parts are painted through TileCodes(isl): the Island-taking forms are gone.
 //   - RefCanvas.polygon has no `outline` parameter (Canvas.polygon's was never passed in Core or iOS; only this check passed it).
 //   - RefCanvas.ring is gone, with the one line here that compared it (Canvas.ring had no caller in Core or iOS).
 //   - refRenderIsland has no `night` parameter and no night branch (no caller in Core ever passed it; the night comparison went too).
@@ -752,11 +754,11 @@ func equivPictures(_ rest: [String]) {
         // the parts on their own, as exported: what they paint and what they return
         if n % 4 == 0 || n >= fromWords {
             let a = RefCanvas(MAP_W, MAP_H, fill: RefPal.sea), b = Canvas(MAP_W, MAP_H, fill: Pal.sea)
-            let ka = refPaintGround(a, isl), kb = paintGround(b, isl)
+            let ka = refPaintGround(a, isl), kb = paintGround(b, TileCodes(isl))
             parts += 2; if ka != kb { partsDifferent += 1 }; if a.px != b.px { partsDifferent += 1 }
-            let ra = refPaintMasses(a, isl), rb = paintMasses(b, isl)
+            let ra = refPaintMasses(a, isl), rb = paintMasses(b, TileCodes(isl))
             parts += 2; if ra != rb { partsDifferent += 1 }; if a.px != b.px { partsDifferent += 1 }
-            refLightIsland(a, isl, kind: ka, rock: ra); lightIsland(b, isl, kind: kb, rock: rb)
+            refLightIsland(a, isl, kind: ka, rock: ra); lightIsland(b, TileCodes(isl), kind: kb, rock: rb)
             parts += 1; if a.px != b.px { partsDifferent += 1 }
         }
     }
@@ -778,7 +780,11 @@ func equivPictures(_ rest: [String]) {
         for (w, h, one) in [(1, 1, 2), (1, 9, 3), (9, 1, 3), (37, 23, 2), (37, 23, 40), (120, 77, 500), (120, 77, 1), (64, 64, 100000)] {
             var inside = [Bool](repeating: false, count: w * h)
             for i in 0..<(w * h) { inside[i] = next(one) == 0 }
-            let a = refDistanceField(w, h, inside), b = distanceField(w, h, inside)
+            // Core's box passes over the whole field (what Core's `distanceField` did before it lost its last caller there)
+            let a = refDistanceField(w, h, inside)
+            var b = [Float](repeating: 9999, count: w * h)
+            for i in 0..<(w * h) where inside[i] { b[i] = 0 }
+            b.withUnsafeMutableBufferPointer { p in if let base = p.baseAddress { chamferPasses(base, w, h, x0: 0, x1: w, y0: 0, y1: h) } }
             small += a.count
             if a.count != b.count { smallDifferent += 1 } else { for i in 0..<a.count where a[i].bitPattern != b[i].bitPattern { smallDifferent += 1 } }
         }
