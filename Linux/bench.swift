@@ -441,6 +441,9 @@ let benchCases: [BenchCase] = [
                 n += 1
             }
             check(n == 6, "bench: six thumbnails on the first logbook frame")
+            // the six are pairwise different, so no one painting can stand for two of them
+            let thumbs = a.cmds.filter { $0.k == .image && $0.s.hasPrefix("thumb-") }.map { a.images[$0.s]!.canvas.px }
+            for i in 0..<thumbs.count { for j in 0..<i { check(thumbs[i] != thumbs[j], "bench: thumbnails \(i) and \(j) differ") } }
             return n
         }
     },
@@ -577,6 +580,58 @@ let benchCases: [BenchCase] = [
             for l in lines { for u in l.utf8 { all = (all ^ UInt64(u)) &* 0x100000001b3 } }
             print("check_screens: launches \(launches), frames \(lines.count), sails \(sails), frames with a card \(cardFrames), night frames \(nightFrames), map pictures hashed \(mapVersions), hash of all frames \(String(all, radix: 16))")
             return lines.count
+        }
+    },
+    BenchCase(name: "check_thumbs", reps: 1) {
+        // Equivalence check for the shared painting (UI.swift): the thumbnail sampled from a kept picture against
+        // renderThumb, which paints its own; and sameIsland against every single-property change of an island.
+        //   THUMBS_N=200 build/core_test bench check_thumbs      (without THUMBS_N: 6 islands)
+        // Prints "cases N, different D" for each. Units: islands.
+        let lex = loadLex()
+        let n = max(1, Int(ProcessInfo.processInfo.environment["THUMBS_N"] ?? "") ?? 6)
+        let step = max(1, lex.stoneWords.count / n)
+        var words: [String] = []
+        var i = 0
+        while words.count < n && i < lex.stoneWords.count { words.append(lex.stoneWords[i]); i += step }
+        return { t in
+            var cases = 0, different = 0, eqCases = 0, eqWrong = 0
+            var tiers = Set<Int>()
+            t.region {
+                for w in words {
+                    let isl = generateIsland(w)
+                    tiers.insert(isl.tier)
+                    let full = renderIsland(isl)
+                    for s in [5, 3] {
+                        let a = thumbOfPicture(full, isl, s), b = renderThumb(isl, s)
+                        cases += 1
+                        if a.px != b.px || a.w != b.w || a.h != b.h || a.alpha != b.alpha { different += 1 }
+                    }
+                    // sameIsland: equal to a copy of itself, and unequal after a change to any one tile or any other stored property
+                    eqCases += 1; if !sameIsland(isl, generateIsland(w)) { eqWrong += 1 }
+                    for r in 0..<ROWS { for c in 0..<COLS {
+                        var m = isl; m.g[r][c] = m.g[r][c] == "." ? "#" : "."
+                        eqCases += 1; if sameIsland(isl, m) { eqWrong += 1 }
+                    } }
+                    var ms: [Island] = []
+                    var m = isl; m.attempt += 1; ms.append(m)
+                    m = isl; m.tier += 1; ms.append(m)
+                    m = isl; m.paths.append([Cell(0, 0)]); ms.append(m)
+                    m = isl; m.lanes.append(Lane(c: 0, r: 0, side: "E", count: 1)); ms.append(m)
+                    if !isl.paths.isEmpty && !isl.paths[0].isEmpty { m = isl; m.paths[0][0].c += 1; ms.append(m) }
+                    if !isl.lanes.isEmpty {
+                        m = isl; m.lanes[0].c += 1; ms.append(m)
+                        m = isl; m.lanes[0].r += 1; ms.append(m)
+                        m = isl; m.lanes[0].side = m.lanes[0].side == "E" ? "W" : "E"; ms.append(m)
+                        m = isl; m.lanes[0].count += 1; ms.append(m)
+                        m = isl; m.lanes.removeLast(); ms.append(m)
+                    }
+                    for x in ms { eqCases += 1; if sameIsland(isl, x) { eqWrong += 1 } }
+                }
+            }
+            print("check_thumbs: thumbOfPicture against renderThumb: cases \(cases), different \(different) (\(words.count) islands, tiers \(tiers.sorted()), sizes 5 and 3)")
+            print("check_thumbs: sameIsland: cases \(eqCases), different \(eqWrong)")
+            check(different == 0 && eqWrong == 0, "bench: check_thumbs")
+            return words.count
         }
     },
 ]

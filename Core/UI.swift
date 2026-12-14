@@ -232,6 +232,8 @@ final class App {
     // logbook
     private var offers: [String] = []
     private var offerIslands: [String: Island] = [:]
+    /// The painted picture of each island now on offer: its thumbnail was sampled from it, and it is the play map if the player sails there.
+    private var offerMaps: [String: Canvas] = [:]
     private var page = 0
     private var typed = ""
     // play
@@ -346,8 +348,14 @@ final class App {
         for w in offers where offerIslands[w] == nil {
             let isl = generateIsland(w)
             offerIslands[w] = isl
-            images["thumb-" + w] = (renderThumb(isl, 5), 1)
+            // one painting serves both the thumbnail and, if the player sails there, the map
+            let full = renderIsland(isl)
+            offerMaps[w] = full
+            images["thumb-" + w] = (thumbOfPicture(full, isl, 5), 1)
         }
+        // only the pictures of the islands now on offer are kept: at most six, 6 x 844 x 288 x 4 = 5,833,728 bytes.
+        // An island whose picture was dropped is painted again if it is sailed to, exactly as an island never offered is.
+        offerMaps = offerMaps.filter { offers.contains($0.key) }
     }
 
     // ---- drawing helpers ----
@@ -748,7 +756,9 @@ final class App {
         guard let g = game else { return }
         if terrainSeen != g.terrainVersion {
             terrainSeen = g.terrainVersion; mapVersion += 1
-            images["map"] = (renderIsland(g.island), mapVersion)
+            // renderIsland depends on nothing but the island, so the picture kept for an equal island is the picture it would paint
+            if let kept = offerMaps[g.word], let isl = offerIslands[g.word], sameIsland(isl, g.island) { images["map"] = (kept, mapVersion) }
+            else { images["map"] = (renderIsland(g.island), mapVersion) }
         }
         routes = g.stones.isEmpty ? g.island.paths : g.island.lanes.map { g.predictedRoute($0) }
         possible = lex.spellable(g.rack)
@@ -2164,6 +2174,35 @@ func grouped(_ n: Int) -> String {
 }
 
 func difficultyName(_ tier: Int) -> String { return tier <= 2 ? "Easy" : tier <= 4 ? "Medium" : tier <= 6 ? "Hard" : "Brutal" }
+
+/// renderThumb (MapArt.swift) from a picture of the island that is already painted: the same sampling and the same lane marks.
+/// `full` must be renderIsland(isl), which is MAP_W x MAP_H.
+func thumbOfPicture(_ full: Canvas, _ isl: Island, _ s: Int) -> Canvas {
+    precondition(full.w == MAP_W && full.h == MAP_H && s > 0)
+    let w = COLS * s, h = ROWS * s
+    let cv = Canvas(w, h, fill: Pal.sea)
+    // each pixel is the middle one of the patch it stands for. Both source coordinates lie inside the picture
+    // (0 <= x, y and the min), so this is renderThumb's cv.set(x, y, full.get(...)) with the range tests taken out.
+    full.px.withUnsafeBufferPointer { src in cv.px.withUnsafeMutableBufferPointer { dst in
+        var o = 0
+        for y in 0..<h {
+            let row = min(MAP_H - 1, (y * TILE + TILE / 2) / s) * MAP_W
+            for x in 0..<w {
+                let i = (row + min(MAP_W - 1, MAP_X0 + (x * TILE + TILE / 2) / s)) * 4
+                dst[o] = src[i]; dst[o + 1] = src[i + 1]; dst[o + 2] = src[i + 2]; dst[o + 3] = 255
+                o += 4
+            }
+        }
+    } }
+    for l in isl.lanes { cv.rect(l.c * s, l.r * s, s, s, Pal.red) }
+    return cv
+}
+
+/// True when two islands are equal in every stored property (Island has exactly these five), so anything computed from one holds for the other.
+func sameIsland(_ a: Island, _ b: Island) -> Bool {
+    return a.attempt == b.attempt && a.tier == b.tier && a.g == b.g && a.paths == b.paths
+        && a.lanes.elementsEqual(b.lanes) { $0.c == $1.c && $0.r == $1.r && $0.side == $1.side && $0.count == $1.count }
+}
 
 func wrap(_ s: String, _ n: Int) -> [String] {
     var out: [String] = []
