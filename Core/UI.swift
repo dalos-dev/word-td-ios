@@ -844,7 +844,7 @@ final class App {
         button("Choose a word", 410, 350, 130, 30, size: 11) { [unowned self] in self.typed = ""; self.screen = .chart }
         button("The Archipelago", 548, 350, 130, 30, style: 1, size: 11) { [unowned self] in self.openStrand() }
         button("Keeper", 686, 350, 146, 30, style: talentPoints > 0 ? 1 : 0, sub: nil, size: 11) { [unowned self] in self.showKeeper = true }
-        text("build 0.20", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
+        text("build 0.21", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
     }
 
     private func openStrand() {
