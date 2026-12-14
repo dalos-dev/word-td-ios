@@ -87,8 +87,18 @@ final class Lexicon {
     /// word -> (kind letter, flags: 1 verb, 2 adjective, 4 adverb)
     private(set) var entries: [String: (Character, Int)] = [:]
     private(set) var stoneWords: [String] = []
-    private var counts: [[UInt8]] = []       // letter counts of every stone word, for "what can this rack make"
-    private var fighter: [Bool] = []         // stone words that can attack (everything but Materials)
+    // One entry per stone word, for "what can this rack make":
+    private var sigs: [UInt64] = []          // which letters it has (bits 0-25), which it has twice (26-51), and flags
+    private var letterSets: [UInt64] = []    // bits 0-25 of `sigs` again, two words to an entry, four words to a step
+    private var powers: [UInt8] = []         // wordPower
+    private var hintScores: [Int16] = []     // how poor a suggestion it is, before the bonus for a preferred word
+
+    /// Flags of a signature: a letter comes three times or more (the masks cannot settle it); able to attack (everything
+    /// but Materials); not a word at all (`sigs` and `letterSets` are filled out with these to a multiple of four words,
+    /// and every rack counts as lacking this bit).
+    private static let tripled: UInt64 = 1 << 52, fighter: UInt64 = 1 << 53, noWord: UInt64 = 1 << 54
+    /// The same "not a word" in both halves of a `letterSets` entry.
+    private static let noWords: UInt64 = 1 << 62 | 1 << 30
 
     init(words: String, overrides: String) {
         entries.reserveCapacity(110_000)
@@ -112,14 +122,36 @@ final class Lexicon {
         }
         for w in curseWords { if let e = entries[w], e.0 != "-" { lexPowers[w] = .curse } }
         stoneWords = entries.filter { $0.value.0 != "-" && $0.key.utf8.count <= 9 }.map { $0.key }.sorted()
-        counts.reserveCapacity(stoneWords.count)
+        sigs.reserveCapacity(stoneWords.count + 3)
+        let values = letterValues
         for w in stoneWords {
             var c = [UInt8](repeating: 0, count: 26)
             for u in w.utf8 { c[Int(u) - 97] += 1 }
-            counts.append(c)
-            fighter.append(entries[w]!.0 != "N")
+            let kind = entries[w]!.0
+            var sig = kind != "N" ? Lexicon.fighter : 0
+            var sum = 0                                  // letterSum(w)
+            for j in 0..<26 where c[j] >= 1 {
+                sig |= 1 << UInt64(j)
+                if c[j] >= 2 { sig |= 1 << UInt64(26 + j) }
+                if c[j] >= 3 { sig |= Lexicon.tripled }
+                sum += Int(c[j]) * values[j]
+            }
+            sigs.append(sig)
+            // the same sums as wordPower, and as the suggestion score: plain letters and four or five of them read as
+            // everyday words; rare letters and long words do not; plain words make weak stones
+            let n = w.utf8.count, plain = kind == "X" ? 30 : 0
+            powers.append(UInt8(sum + 2 * (n - 2)))
+            hintScores.append(Int16(sum * 3 + abs(n - 4) * 5 + plain))
+        }
+        // the letters of words 2k and 2k+1 in the low and high halves of entry k
+        while sigs.count % 4 != 0 { sigs.append(Lexicon.noWord) }
+        letterSets = [UInt64](repeating: Lexicon.noWords, count: sigs.count / 2)
+        for i in 0..<stoneWords.count {
+            let shift = UInt64(i % 2 * 32)
+            letterSets[i / 2] = letterSets[i / 2] & ~(0xffffffff << shift) | (sigs[i] & 0x3ffffff) << shift
         }
     }
+
 
     func kind(_ w: String) -> Character? { return entries[w]?.0 }
     func flags(_ w: String) -> Int { return entries[w]?.1 ?? 0 }
@@ -127,55 +159,91 @@ final class Lexicon {
     func isStone(_ w: String) -> Bool { if let k = entries[w]?.0 { return k != "-" }; return false }
     func isTelling(_ w: String) -> Bool { return flags(w) > 0 }
 
-    /// What a rack offers: how many stone words it can spell, and how many of those can attack.
-    func rackQuality(_ rack: [Character]) -> (words: Int, fighters: Int, harvesters: Int) {
+    /// How many of each letter a to z the rack holds.
+    private static func letterCounts(_ rack: [Character]) -> [UInt8] {
         var rc = [UInt8](repeating: 0, count: 26)
         for ch in rack { if let a = ch.asciiValue, a >= 97, a <= 122 { rc[Int(a) - 97] += 1 } }
+        return rc
+    }
+
+    /// The signature bits a rack cannot meet: letters it lacks, and letters it does not have twice. A word whose
+    /// signature shares none of them is spelled by the rack if no letter of the word comes three times or more
+    /// (having each letter once where the word has it once, and twice where the word has it twice, is all the word asks).
+    private static func lacks(_ rc: [UInt8]) -> UInt64 {
+        var lacks: UInt64 = 0
+        for j in 0..<26 {
+            if rc[j] < 1 { lacks |= 1 << UInt64(j) }
+            if rc[j] < 2 { lacks |= 1 << UInt64(26 + j) }
+        }
+        return lacks
+    }
+
+    /// The whole test, for the words `tripled` marks: every letter of stone word `i` taken from the rack's counts.
+    private func spells(_ i: Int, _ rc: [UInt8]) -> Bool {
+        var left = rc
+        for u in stoneWords[i].utf8 {
+            let j = Int(u) - 97
+            if left[j] == 0 { return false }
+            left[j] -= 1
+        }
+        return true
+    }
+
+    /// Calls `found` with the place and signature of every stone word the rack spells, in alphabetical order.
+    /// Four words to a step: a half of `letterSets` that shares no bit with the letters the rack lacks is a word made
+    /// only of the rack's letters, and adding 2^31 - 1 to each half sets its top bit unless the half is zero, so one
+    /// comparison says whether any of the four is such a word. Only those steps look at the words one by one.
+    @inline(__always)
+    private func eachSpelled(by rack: [Character], _ found: (Int, UInt64) -> Void) {
+        let rc = Lexicon.letterCounts(rack), lacks = Lexicon.lacks(rc) | Lexicon.noWord
+        let lacksLetters = (lacks & 0x3ffffff) * 0x100000001 | Lexicon.noWords
+        let carry: UInt64 = 0x7fffffff7fffffff, tops: UInt64 = 0x8000000080000000
+        sigs.withUnsafeBufferPointer { sigs in letterSets.withUnsafeBufferPointer { sets in
+            var k = 0
+            while true {
+                while k < sets.count && ((sets[k] & lacksLetters) &+ carry) & ((sets[k + 1] & lacksLetters) &+ carry) & tops == tops { k += 2 }
+                if k == sets.count { break }
+                for i in (2 * k)..<(2 * k + 4) where sigs[i] & lacks == 0 {
+                    if sigs[i] & Lexicon.tripled == 0 || spells(i, rc) { found(i, sigs[i]) }
+                }
+                k += 2
+            }
+        } }
+    }
+
+    /// What a rack offers: how many stone words it can spell, and how many of those can attack.
+    func rackQuality(_ rack: [Character]) -> (words: Int, fighters: Int, harvesters: Int) {
         var n = 0, f = 0
-        for (i, c) in counts.enumerated() {
-            var ok = true
-            for j in 0..<26 where c[j] > rc[j] { ok = false; break }
-            if ok { n += 1; if fighter[i] { f += 1 } }
+        eachSpelled(by: rack) { _, sig in
+            n += 1
+            if sig & Lexicon.fighter != 0 { f += 1 }
         }
         return (n, f, n - f)
     }
 
     /// A modest, ordinary word the rack can spell, for a player who is stuck: short, common letters, able to attack.
     func hint(_ rack: [Character], prefer: Set<String>) -> String? {
-        var rc = [UInt8](repeating: 0, count: 26)
-        for ch in rack { if let a = ch.asciiValue, a >= 97, a <= 122 { rc[Int(a) - 97] += 1 } }
-        var best: String? = nil
+        var best = -1
         var bestScore = Int.max
-        for (i, c) in counts.enumerated() where fighter[i] {
-            var ok = true
-            for j in 0..<26 where c[j] > rc[j] { ok = false; break }
-            if !ok { continue }
-            let w = stoneWords[i], n = w.utf8.count
-            // plain letters and four or five of them read as everyday words; rare letters and long words do not
-            var score = letterSum(w) * 3 + abs(n - 4) * 5
-            if prefer.contains(w) { score -= 40 }
-            if entries[w]?.0 == "X" { score += 30 }          // plain words make weak stones: a poor suggestion
-            if score < bestScore { bestScore = score; best = w }
+        eachSpelled(by: rack) { i, sig in
+            var score = Int(hintScores[i])
+            // not one that cannot attack, nor one that even preferred would not be the better suggestion
+            if sig & Lexicon.fighter == 0 || score - 40 >= bestScore { return }
+            if prefer.contains(stoneWords[i]) { score -= 40 }
+            if score < bestScore { bestScore = score; best = i }
         }
-        return best
+        return best < 0 ? nil : stoneWords[best]
     }
 
     /// How many stone words the letters can spell, and the strongest of them.
     func spellable(_ rack: [Character]) -> (count: Int, best: String?) {
-        var rc = [UInt8](repeating: 0, count: 26)
-        for ch in rack { if let a = ch.asciiValue, a >= 97, a <= 122 { rc[Int(a) - 97] += 1 } }
         var n = 0
-        var best: String? = nil
+        var best = -1
         var bestP = -1
-        for (i, c) in counts.enumerated() {
-            var ok = true
-            for j in 0..<26 where c[j] > rc[j] { ok = false; break }
-            if ok {
-                n += 1
-                let p = wordPower(stoneWords[i])
-                if p > bestP { bestP = p; best = stoneWords[i] }
-            }
+        eachSpelled(by: rack) { i, _ in
+            n += 1
+            if Int(powers[i]) > bestP { bestP = Int(powers[i]); best = i }
         }
-        return (n, best)
+        return (n, best < 0 ? nil : stoneWords[best])
     }
 }
