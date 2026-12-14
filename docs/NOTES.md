@@ -78,3 +78,12 @@ Read this before starting any package. Add to it when you learn something anothe
 - The identity check now has 26 lines and observes 92.29 % of Core's regions under fully hashed commands (was 75.88 %). The manifest was recorded on the code BEFORE packages E, B and C; the merged tree with all three prints IDENTICAL 26 of 26, so those three packages also pass the stronger check.
 - OPEN DEFECT, behaviour, not yet fixed: on island `salt`, a night with one non-attacking landmark was still running after 400,000 beats; through the real App endless night 13 was still running after 6000 frames (`build/core_test tour /tmp/x salt`). Cause not established. Fixing it changes behaviour, so it is a separate, explicitly re-recorded change after package D lands (D owns Core/Game.swift).
 - One live function is still never run by the check: `Synergy.text` (no scripted game forms a combo). One of eleven hand-made mutants is not caught (`Game.tell` attack floor `max(2` -> `max(3`).
+
+## Interface polish, 2026-12-14
+- `docs/UI_REVIEW.md` has the interface's system (spacing, type, materials, keys, margins) and a review of every screen. New drawing goes through the helpers under "the system" in `Core/UI.swift`; `enum UI` holds the measures.
+- `build/core_test shots <dir> [inset]` (Linux/shots.swift) stages 42 states the scripted games never reach. `tools/ui_lint.py <dir>` measures each dump with the real fonts: text wider than its box, touch targets under 44 points, pure black, sizes and radii in use. A layout change is not done until both are clean at insets 0, 38 and 59.
+- The logbook, word chooser and Archipelago are no longer drawn at a reduced scale to clear the safe area; they lay themselves out between `L` and `R`. `tk` stays 1.
+- harness.swift picks an Archipelago word by tapping a fixed point that assumed the old 91% scale; it now lands on open sea, and the chart takes the nearest islet towards the lighthouse, so the scripted games still sail from the chart.
+- bench.swift (line 517) taps offer cards at coordinates worked out from the old logbook layout. They still land on the cards at inset 38 (checked by arithmetic, not by running the bench); tapping by the label `island ` would not depend on layout.
+- `build/core_test ui <dir> cobweb` stops at "FAIL: stone moved by drag" with the binary from before the interface work as well as after.
+- `Metrics` (UI.swift) holds advance widths measured from Resources/Fonts. If a font file changes, regenerate it (PIL `ImageFont.getlength` at size 1000 for ASCII 32 to 126).
