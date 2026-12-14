@@ -409,6 +409,73 @@ let benchCases: [BenchCase] = [
         // nothing: what the measuring itself costs
         return { t in t.region { }; return 1 }
     },
+    BenchCase(name: "probe_lexicon_tables", reps: 1) {
+        // the least a loader does that ends with the lexicon's own tables, when the splitting, the kinds and the sorting
+        // are handed to it for nothing: every byte read once (as probe_lexicon_bytes), each word made a String from its
+        // bytes and stored under its kind in a dictionary reserved as Lexicon reserves it, each word with a power stored
+        // in a second dictionary that starts empty as lexPowers does, and one String and three numbers stored for every
+        // stone word. The numbers stored are stand-ins (their values cost nothing to know here). Units: words stored.
+        var (w, o) = benchText()
+        w.makeContiguousUTF8(); o.makeContiguousUTF8()
+        let lex = Lexicon(words: w, overrides: o)
+        // set-up, not measured: where each word starts and ends, and what its line says of it
+        var spans: [(Int, Int, Character, Int, Signature?)] = []
+        var placeOf: [String: Int] = [:]
+        let allBytes = Array(w.utf8)
+        var at = 0
+        for line in w.split(separator: "\n", omittingEmptySubsequences: false) {
+            let parts = line.split(separator: " ")
+            var p = at
+            at += line.utf8.count + 1
+            guard parts.count > 1, let code = parts.first, let k = code.first else { continue }
+            let bits = code.dropFirst().split(separator: ".")
+            let flags = Int(bits.first ?? "0") ?? 0, pw = bits.count > 1 ? Signature(rawValue: String(bits[1])) : nil
+            p += code.utf8.count
+            for word in parts.dropFirst() {
+                p += 1
+                if word.utf8.count >= MIN_WORD {
+                    check(String(decoding: allBytes[p..<(p + word.utf8.count)], as: UTF8.self) == word, "probe_lexicon_tables: a word is not where the set-up says")
+                    placeOf[String(word)] = spans.count; spans.append((p, p + word.utf8.count, k, flags, pw))
+                }
+                p += word.utf8.count
+            }
+        }
+        let stonePlaces = lex.stoneWords.map { placeOf[$0]! }
+        let sigs = lex.stoneWords.map { UInt64($0.utf8.count) }, powers = lex.stoneWords.map { UInt8($0.utf8.count) }, scores = lex.stoneWords.map { Int16($0.utf8.count) }
+        let curses = curseWords.filter { lex.isStone($0) }
+        var keptPowers: [String: Signature] = [:]
+        return { t in
+            var n = 0
+            t.region {
+                var s: UInt64 = 0
+                for text in [w, o] { text.utf8.withContiguousStorageIfAvailable { buf in for b in buf { s &+= UInt64(b) } }! }
+                benchSink &+= Int(truncatingIfNeeded: s)
+                var table: [String: (Character, Int)] = [:]
+                table.reserveCapacity(110_000)
+                var powerOf: [String: Signature] = [:]
+                var made: [String] = []
+                made.reserveCapacity(spans.count)
+                w.utf8.withContiguousStorageIfAvailable { buf in
+                    for (a, b, k, flags, pw) in spans {
+                        let word = String(decoding: UnsafeBufferPointer(rebasing: buf[a..<b]), as: UTF8.self)
+                        table[word] = (k, flags)
+                        if let pw = pw { powerOf[word] = pw }
+                        made.append(word)
+                    }
+                }!
+                for c in curses { powerOf[c] = .curse }
+                var stoneWords: [String] = [], a: [UInt64] = [], b: [UInt8] = [], c: [Int16] = []
+                stoneWords.reserveCapacity(stonePlaces.count); a.reserveCapacity(stonePlaces.count); b.reserveCapacity(stonePlaces.count); c.reserveCapacity(stonePlaces.count)
+                for i in 0..<stonePlaces.count { stoneWords.append(made[stonePlaces[i]]); a.append(sigs[i]); b.append(powers[i]); c.append(scores[i]) }
+                n = table.count
+                check(n == lex.entries.count && powerOf.count == lexPowers.count && stoneWords.count == lex.stoneWords.count, "probe_lexicon_tables: not the lexicon's tables")
+                keptPowers = powerOf
+                benchKeep((table, stoneWords, a, b, c))
+            }
+            benchKeep(keptPowers)
+            return n
+        }
+    },
 ]
 
 func bench(_ name: String) {

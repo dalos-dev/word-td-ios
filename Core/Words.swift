@@ -101,57 +101,243 @@ final class Lexicon {
     private static let noWords: UInt64 = 1 << 62 | 1 << 30
 
     init(words: String, overrides: String) {
-        entries.reserveCapacity(110_000)
-        for line in words.split(separator: "\n") {
-            let parts = line.split(separator: " ")
-            guard parts.count > 1, let code = parts.first, let k = code.first else { continue }
-            // a code is kind + flags, then ".power" when the word's meaning gives it one
-            let bits = code.dropFirst().split(separator: ".")
-            let flags = Int(bits.first ?? "0") ?? 0
-            let pw = bits.count > 1 ? Signature(rawValue: String(bits[1])) : nil
-            for w in parts.dropFirst() where w.utf8.count >= MIN_WORD {
-                entries[String(w)] = (k, flags)
-                if let pw = pw { lexPowers[String(w)] = pw }
-            }
+        // both tables are filled as locals (the stored ones cost an access check on every insert) and put back at the end
+        var table: [String: (Character, Int)] = [:]
+        table.reserveCapacity(110_000)
+        var signatures = lexPowers
+        lexPowers = [:]
+        var stones = StoneList()
+        var text = words
+        let read: Bool = text.withUTF8 { bytes in
+            guard Lexicon.oneBytePerCharacter(bytes) else { return false }
+            Lexicon.readLines(bytes, &table, &signatures, &stones)
+            return true
+        }
+        if !read {
+            Lexicon.readLinesByCharacter(words, &table, &signatures)
+            stones.unsettled = Array(table.keys)
         }
         for line in overrides.split(separator: "\n") {
             let parts = line.split(separator: " ")
             guard parts.count == 2, parts[1].count == 1, let k = parts[1].first else { continue }
             let w = String(parts[0])
-            if let e = entries[w] { entries[w] = (k, e.1) }
+            if let e = table[w] { table[w] = (k, e.1); stones.unsettled.append(w) }
         }
-        for w in curseWords { if let e = entries[w], e.0 != "-" { lexPowers[w] = .curse } }
-        stoneWords = entries.filter { $0.value.0 != "-" && $0.key.utf8.count <= 9 }.map { $0.key }.sorted()
-        sigs.reserveCapacity(stoneWords.count + 3)
-        let values = letterValues
-        for w in stoneWords {
-            var c = [UInt8](repeating: 0, count: 26)
-            for u in w.utf8 { c[Int(u) - 97] += 1 }
-            let kind = entries[w]!.0
-            var sig = kind != "N" ? Lexicon.fighter : 0
-            var sum = 0                                  // letterSum(w)
-            for j in 0..<26 where c[j] >= 1 {
-                sig |= 1 << UInt64(j)
-                if c[j] >= 2 { sig |= 1 << UInt64(26 + j) }
-                if c[j] >= 3 { sig |= Lexicon.tripled }
-                sum += Int(c[j]) * values[j]
+        for w in curseWords { if let e = table[w], e.0 != "-" { signatures[w] = .curse } }
+        stones.settle(table)
+        entries = table
+        lexPowers = signatures
+        fillStoneTables(stones)
+    }
+
+    /// True when every Character of the text is one byte, so that splitting its bytes at "\n", " " and "." is splitting
+    /// its Characters there: all bytes ASCII, and no carriage return (the one ASCII byte that joins the byte after it,
+    /// a line feed, into a single Character). Eight bytes at a time.
+    private static func oneBytePerCharacter(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool {
+        let raw = UnsafeRawBufferPointer(bytes)
+        let ones: UInt64 = 0x0101010101010101, tops: UInt64 = 0x8080808080808080
+        var bad: UInt64 = 0
+        var i = 0
+        while i + 8 <= raw.count {
+            let x = raw.loadUnaligned(fromByteOffset: i, as: UInt64.self)
+            let r = x ^ (ones &* 13)                      // a zero byte in r is a carriage return in x
+            bad |= x | ((r &- ones) & ~r)                 // top bit of a byte set: not ASCII, or r has a zero byte
+            i += 8
+        }
+        while i < raw.count { bad |= raw[i] >= 128 || raw[i] == 13 ? tops : 0; i += 1 }
+        return bad & tops == 0
+    }
+
+    /// The word list, read as bytes. A line is a code and then the words that share it, separated by spaces.
+    private static func readLines(_ bytes: UnsafeBufferPointer<UInt8>, _ table: inout [String: (Character, Int)],
+                                  _ signatures: inout [String: Signature], _ stones: inout StoneList) {
+        let end = bytes.count
+        stones.reserve(end / (MIN_WORD + 1))        // a word and the space before it take at least that many bytes
+        var i = 0
+        while i < end {
+            var k: Character = "-", flags = 0, pw: Signature? = nil
+            var haveCode = false, stoneFlags: Int? = nil
+            while i < end && bytes[i] != 10 {
+                if bytes[i] == 32 { i += 1; continue }
+                let start = i
+                while i < end && (bytes[i] > 32 || (bytes[i] != 32 && bytes[i] != 10)) { i += 1 }
+                let token = UnsafeBufferPointer(rebasing: bytes[start..<i])
+                if !haveCode {
+                    haveCode = true
+                    (k, flags, pw) = readCode(token)
+                    stoneFlags = StoneList.flags(k)
+                } else if token.count >= MIN_WORD {
+                    let w = String(decoding: token, as: UTF8.self)
+                    let before = table.count
+                    table[w] = (k, flags)
+                    if let pw = pw { signatures[w] = pw }
+                    if let f = stoneFlags, token.count <= 9 {
+                        if let key = StoneList.pack(token) { stones.add(key, f, w) } else { stones.unsettled.append(w) }
+                    }
+                    if table.count == before { stones.unsettled.append(w) }         // met before
+                }
             }
-            sigs.append(sig)
-            // the same sums as wordPower, and as the suggestion score: plain letters and four or five of them read as
-            // everyday words; rare letters and long words do not; plain words make weak stones
-            let n = w.utf8.count, plain = kind == "X" ? 30 : 0
-            powers.append(UInt8(sum + 2 * (n - 2)))
-            hintScores.append(Int16(sum * 3 + abs(n - 4) * 5 + plain))
-        }
-        // the letters of words 2k and 2k+1 in the low and high halves of entry k
-        while sigs.count % 4 != 0 { sigs.append(Lexicon.noWord) }
-        letterSets = [UInt64](repeating: Lexicon.noWords, count: sigs.count / 2)
-        for i in 0..<stoneWords.count {
-            let shift = UInt64(i % 2 * 32)
-            letterSets[i / 2] = letterSets[i / 2] & ~(0xffffffff << shift) | (sigs[i] & 0x3ffffff) << shift
+            i += 1
         }
     }
 
+    /// A code is kind + flags, then ".power" when the word's meaning gives it one.
+    private static func readCode(_ code: UnsafeBufferPointer<UInt8>) -> (Character, Int, Signature?) {
+        var bits: [String] = []
+        var i = 1
+        while i < code.count {
+            if code[i] == 46 { i += 1; continue }
+            let start = i
+            while i < code.count && code[i] != 46 { i += 1 }
+            bits.append(String(decoding: UnsafeBufferPointer(rebasing: code[start..<i]), as: UTF8.self))
+        }
+        return (Character(UnicodeScalar(code[0])), Int(bits.first ?? "0") ?? 0, bits.count > 1 ? Signature(rawValue: bits[1]) : nil)
+    }
+
+    /// The word list, read as Characters: for text `oneBytePerCharacter` turns away. The shipped list never comes here.
+    private static func readLinesByCharacter(_ words: String, _ table: inout [String: (Character, Int)], _ signatures: inout [String: Signature]) {
+        for line in words.split(separator: "\n") {
+            let parts = line.split(separator: " ")
+            guard parts.count > 1, let code = parts.first, let k = code.first else { continue }
+            let bits = code.dropFirst().split(separator: ".")
+            let flags = Int(bits.first ?? "0") ?? 0
+            let pw = bits.count > 1 ? Signature(rawValue: String(bits[1])) : nil
+            for w in parts.dropFirst() where w.utf8.count >= MIN_WORD {
+                table[String(w)] = (k, flags)
+                if let pw = pw { signatures[String(w)] = pw }
+            }
+        }
+    }
+
+    /// The stone words (entries that are not telling-only and have at most nine letters) on their way to alphabetical
+    /// order. Each is packed into one integer, five bits a letter with the first letter highest, so integer order is
+    /// alphabetical order and the words are sorted as integers.
+    private struct StoneList {
+        /// Words as the reader met them, each on a line whose kind makes stones.
+        var words: [String] = []
+        /// One for each of `words`: the packed word, and its place in `words` above two flag bits (-1 once struck out).
+        var items: [(key: UInt64, tag: Int)] = []
+        /// Words whose place in `items` one line cannot settle: met twice, named by an override, or not spelled a to z.
+        var unsettled: [String] = []
+
+        /// The flag bits of a kind (1: able to attack, 2: a plain word), or nil for the kind that makes no stones.
+        static func flags(_ kind: Character) -> Int? {
+            if kind == "-" { return nil }
+            return (kind != "N" ? 1 : 0) | (kind == "X" ? 2 : 0)
+        }
+
+        mutating func add(_ key: UInt64, _ flags: Int, _ word: String) {
+            items.append((key, words.count << 2 | flags))
+            words.append(word)
+        }
+
+        /// A word of at most nine letters a to z as an integer; nil for any other.
+        static func pack<Bytes: Collection>(_ word: Bytes) -> UInt64? where Bytes.Element == UInt8 {
+            let n = word.count
+            if n > 9 { return nil }
+            var key: UInt64 = 0, other: UInt8 = 0
+            for u in word {
+                other |= (u &- 97) / 26                 // 0 for a to z only
+                key = key << 5 | UInt64(u & 31)
+            }
+            return other == 0 ? key << UInt64(5 * (9 - n)) : nil
+        }
+
+        mutating func reserve(_ n: Int) { words.reserveCapacity(n); items.reserveCapacity(n) }
+
+        /// Sorts `items`, then gives every unsettled word the one place, or none, that the finished `table` says it has.
+        mutating func settle(_ table: [String: (Character, Int)]) {
+            sort()
+            var late: [(UInt64, Int, String)] = []
+            for w in Set(unsettled) {
+                let now = w.utf8.count <= 9 ? table[w].flatMap { StoneList.flags($0.0) } : nil
+                guard let key = StoneList.pack(w.utf8) else {
+                    precondition(now == nil, "a stone word is spelled a to z")
+                    continue
+                }
+                var lo = 0, hi = items.count
+                while lo < hi { let mid = (lo + hi) / 2; if items[mid].key < key { lo = mid + 1 } else { hi = mid } }
+                var placed = false
+                while lo < items.count && items[lo].key == key {
+                    if let f = now, !placed { items[lo].tag = items[lo].tag & ~3 | f; placed = true } else { items[lo].tag = -1 }
+                    lo += 1
+                }
+                if let f = now, !placed { late.append((key, f, w)) }
+            }
+            if !late.isEmpty {
+                for (key, f, w) in late { add(key, f, w) }
+                sort()
+            }
+        }
+
+        /// Rising order of `key` (45 bits): three counting passes of 15 bits, lowest first, each keeping the order of
+        /// the pass before.
+        private mutating func sort() {
+            var sorted = items
+            var next = [Int](repeating: 0, count: 3 << 15)          // per pass: where the next item with each digit goes
+            items.withUnsafeMutableBufferPointer { a in sorted.withUnsafeMutableBufferPointer { b in next.withUnsafeMutableBufferPointer { next in
+                for item in a {
+                    next[Int(item.key) & 0x7fff] += 1
+                    next[1 << 15 | Int(item.key >> 15) & 0x7fff] += 1
+                    next[2 << 15 | Int(item.key >> 30) & 0x7fff] += 1
+                }
+                var from = a, to = b
+                for pass in 0..<3 {
+                    let digits = UnsafeMutableBufferPointer(rebasing: next[(pass << 15)..<((pass + 1) << 15)])
+                    var sum = 0
+                    for d in 0..<digits.count { let c = digits[d]; digits[d] = sum; sum += c }
+                    let shift = UInt64(15 * pass)
+                    for item in from {
+                        let d = Int(item.key >> shift) & 0x7fff
+                        to[digits[d]] = item
+                        digits[d] += 1
+                    }
+                    swap(&from, &to)
+                }
+            } } }
+            items = sorted          // an odd number of passes ends in the second buffer
+        }
+    }
+
+    /// `stoneWords` and the tables the scans read, from the settled list.
+    private func fillStoneTables(_ stones: StoneList) {
+        let n = stones.items.count
+        var words: [String] = [], sigs: [UInt64] = [], powers: [UInt8] = [], hintScores: [Int16] = []
+        words.reserveCapacity(n); sigs.reserveCapacity(n); powers.reserveCapacity(n); hintScores.reserveCapacity(n)
+        let values = letterValues
+        for item in stones.items where item.tag >= 0 {
+            var once: UInt64 = 0, twice: UInt64 = 0, thrice: UInt64 = 0
+            var sum = 0, length = 0
+            var rest = item.key << 19                   // the first letter in the top five bits
+            while rest != 0 {
+                let l = Int(rest >> 59)
+                let bit: UInt64 = 1 << UInt64(l - 1)
+                thrice |= twice & bit
+                twice |= once & bit
+                once |= bit
+                sum += values[l - 1]
+                length += 1
+                rest <<= 5
+            }
+            var sig = once | twice << 26
+            if thrice != 0 { sig |= Lexicon.tripled }
+            if item.tag & 1 != 0 { sig |= Lexicon.fighter }
+            words.append(stones.words[item.tag >> 2])
+            sigs.append(sig)
+            // the same sums as wordPower, and as the suggestion score: plain letters and four or five of them read as
+            // everyday words; rare letters and long words do not; plain words (flag 2) make weak stones
+            powers.append(UInt8(sum + 2 * (length - 2)))
+            hintScores.append(Int16(sum * 3 + abs(length - 4) * 5 + (item.tag & 2) * 15))
+        }
+        // the letters of words 2k and 2k+1 in the low and high halves of entry k
+        while sigs.count % 4 != 0 { sigs.append(Lexicon.noWord) }
+        var sets = [UInt64](repeating: Lexicon.noWords, count: sigs.count / 2)
+        for i in 0..<words.count {
+            let shift = UInt64(i % 2 * 32)
+            sets[i / 2] = sets[i / 2] & ~(0xffffffff << shift) | (sigs[i] & 0x3ffffff) << shift
+        }
+        stoneWords = words; self.sigs = sigs; self.powers = powers; self.hintScores = hintScores; letterSets = sets
+    }
 
     func kind(_ w: String) -> Character? { return entries[w]?.0 }
     func flags(_ w: String) -> Int { return entries[w]?.1 ?? 0 }
