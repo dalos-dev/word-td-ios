@@ -2,6 +2,7 @@ import Foundation
 let args = CommandLine.arguments
 if args.contains("test") { runTests() }
 if args.contains("stress") { stress() }
+if let i = args.firstIndex(of: "bench"), args.count > i + 1 { bench(args[i + 1]); exit(0) }
 if args.contains("bots") { playtests() }
 if args.contains("analyze") { analyze() }
 if let i = args.firstIndex(of: "erasures"), args.count > i + 1 { erasureSheet(args[i + 1]) }
