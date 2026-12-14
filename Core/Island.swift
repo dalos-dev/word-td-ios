@@ -7,7 +7,6 @@ struct Cell: Hashable {
     var c: Int
     var r: Int
     init(_ c: Int, _ r: Int) { self.c = c; self.r = r }
-    var key: Int { return r * 64 + c }
 }
 
 let fourWays: [(Int, Int)] = [(1, 0), (-1, 0), (0, 1), (0, -1)]
