@@ -1074,7 +1074,7 @@ final class App {
                     let wi = st.wordAt[r * Strand.W + c]
                     if wi < 0 { continue }
                     let x = vx(Double(c)), y = vy(Double(r))
-                    if x < seenL - 4 || y < 0 || x + z > VW || y + z > VH { continue }
+                    if x + z / 2 < seenL - 6 || y < 0 || x + z > VW || y + z > VH { continue }       // off the chart, or under the screen's edge
                     if (y < 50 && x < seenL + 84) || (y < 48 && x + z > VW - 168) || (y + z > VH - 62 && x + z > VW - 216) { continue }      // under Back, the title and the zoom keys
                     let w = st.words[Int(wi)]
                     let mine = keptSet.contains(w)
@@ -1161,18 +1161,21 @@ final class App {
             for k in 0...15 { rect(gx, gy + Double(k) * gh / 15, gw, 0.5, 0x16202e, 0.5) }
             stroke(gx + 17 * cell - 1, gy + 7 * gh / 15 - 1, cell + 2, gh / 15 + 2, Ink.amber, 1, lw: 2)
             let kept = unlocked.contains(w)
+            text(fit(w.uppercased(), gw, UI.head, bold: true, serif: true), gx, gy + gh + 4, gw, 24, size: UI.head, weight: 800, serif: true)
+            // its difficulty and whether it is charted, then its neighbours in the sand
             let state = "\(difficultyName(st.tier(i))) · \(kept ? "charted" : "uncharted")"
             let sw = tw(state, UI.small, bold: true)
-            text(fit(w.uppercased(), gw - sw - 8, UI.head, bold: true, serif: true), gx, gy + gh + 4, gw - sw - 8, 24, size: UI.head, weight: 800, serif: true)
-            text(state, gx + gw - sw, gy + gh + 7, sw, 20, size: UI.small, weight: 800, color: kept ? Ink.green : Ink.mute, align: 2)
-            // its neighbours in the sand
+            text(state, gx, gy + gh + 28, sw + 2, 16, size: UI.small, weight: 800, color: kept ? Ink.green : Ink.cream)
             let (sx, sy) = st.position(i)
             var near: [String] = []
             for (a, b) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 let x = sx + a, y = sy + b
                 if x >= 0 && y >= 0 && x < Strand.W && y < Strand.H, st.wordAt[y * Strand.W + x] >= 0 { near.append(st.words[Int(st.wordAt[y * Strand.W + x])].uppercased()) }
             }
-            if !near.isEmpty { text(fit("Beside it: " + near.prefix(3).joined(separator: ", "), gw, UI.small), gx, gy + gh + 28, gw, 16, size: UI.small, color: Ink.mute) }
+            // as many neighbours as fit whole
+            var beside = ""
+            for n in stride(from: min(3, near.count), to: 0, by: -1) { beside = "beside " + near.prefix(n).joined(separator: ", "); if tw(beside, UI.small) <= gw - sw - 10 { break } }
+            if !near.isEmpty { text(fit(beside, gw - sw - 10, UI.small), gx + sw + 10, gy + gh + 28, gw - sw - 10, 16, size: UI.small, color: Ink.mute) }
             button(fit(kept ? "Sail to \(w.uppercased()) again" : "Sail to \(w.uppercased())", gw - 12, UI.key, bold: true), gx, y2 + h2 - p - 44, gw, 44, style: 1, tap: "Sail to") { [unowned self] in self.start(w) }
         } else {
             text("Every word is an island", px + p, y2 + p, pw - p * 2, 22, size: UI.title, weight: 800, serif: true)
@@ -1829,7 +1832,7 @@ final class App {
         }
         let w = word
         var l1 = w.count < MIN_WORD ? "3 letters or more" : "Not a word"
-        var l2 = w.count < MIN_WORD ? "Keep spelling" : "Delete removes the last letter"
+        var l2 = w.count < MIN_WORD ? "Keep spelling" : "Tap a letter to take it back"
         var col = Ink.mute
         if let k = lex.kind(w) {
             if k != "-", !asModifier, let ki = kinds[k] {
@@ -2194,6 +2197,7 @@ final class App {
         if !g.freeStones.isEmpty && carried.isEmpty { return (1, "Drag a free landmark onto the island, or tap letters to spell a noun.") }
         if carried.isEmpty { return (1, "Tap your letters to spell a noun. Stuck? Tap Hint.") }
         if lex.isStone(carried) { return (2, "Drag the word up onto open ground near a dotted route.") }
+        if carried.count >= MIN_WORD && lex.isWord(carried) { return (1, "\(carried.uppercased()) is a modifier: it goes onto a landmark. Spell a noun first.") }
         return (1, "Keep going until it is a noun of 3 letters or more.")
     }
     private func coachRect(_ g: Game) -> (Double, Double, Double, Double)? {
@@ -2260,8 +2264,9 @@ final class App {
         rect(L, y0 + 42, max(6, leftW * f), 6, Ink.amber, 1, r: 3)
         let sel = selected.flatMap { g.stone($0.c, $0.r) }
         if let st = sel {
-            text(fit("\(st.word.uppercased()) · Health \(st.hp)/\(st.maxhp) · Attack \(st.atk) · \(st.dealt) damage dealt", leftW, UI.body, bold: true), L, y0 + 58, leftW, 18, size: UI.body, weight: 800)
-            if !st.powers.isEmpty { text(fit(st.powers.map { $0.short }.joined(separator: " · "), leftW, UI.small), L, y0 + 77, leftW, 16, size: UI.small, color: Ink.mute) }
+            // its card is open on the map; the desk keeps the one figure worth watching as the night runs
+            text(fit("\(st.word.uppercased()) · \(st.dealt) damage dealt tonight", leftW, UI.body, bold: true), L, y0 + 58, leftW, 18, size: UI.body, weight: 800)
+            if !lastLine.isEmpty { text(fit(lastLine, leftW, UI.small, bold: true), L, y0 + 77, leftW, 16, size: UI.small, weight: 800, color: 0xe58a7a) }
         } else if lastLine.isEmpty {
             text("Tap a landmark to see how it is doing", L, y0 + 58, leftW, 18, size: UI.small, color: Ink.mute)
         } else {
