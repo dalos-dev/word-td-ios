@@ -668,6 +668,113 @@ private func picHash(_ px: [UInt8]) -> (UInt64, UInt64) {
 ///       picture, for words FROM..<TO of the sorted list; run again, it goes on after the lines the file already has
 ///       (the `ref` file can be written once by any build of this file: the reference half never changes)
 ///   build/core_test equiv_pictures tiles        420 islands that differ from all-land in one tile: every one must change the picture
+/// What the clipping lines that `Canvas.rect` and `Canvas.mult` each carried (and RefCanvas.rect and RefCanvas.mult still
+/// carry) work out, written one axis at a time: the columns and rows of a block that lie in a w x h picture, nil when none do.
+private func refClip(_ w: Int, _ h: Int, _ x: Int, _ y: Int, _ rw: Int, _ rh: Int) -> (Int, Int, Int, Int)? {
+    func span(_ size: Int, _ at: Int, _ length: Int) -> (Int, Int)? { let lo = max(0, at), hi = min(size, at + length); return hi <= lo ? nil : (lo, hi) }
+    guard let xs = span(w, x, rw), let ys = span(h, y, rh) else { return nil }
+    return (xs.0, ys.0, xs.1, ys.1)
+}
+
+/// `build/core_test equiv_pictures clip [FILE]`: the merged clipping against the plain lines.
+///   1. Every block on small pictures: `Canvas.clip` against refClip, and what `rect` and `mult` store against RefCanvas
+///      (whose rect and mult still carry the plain lines), byte for byte after every call.
+///   2. Blocks of 1024 pixels and more on a larger picture, where `mult` takes its tabled path.
+///   3. With FILE: one block a line, `w h x y rw rh`, `Canvas.clip` against refClip. The file is the list of distinct blocks the
+///      identity and equivalence checks ask for. It is recorded by a scratch build, never by Core as committed:
+///        cp -r Core Linux tools golden Resources build.sh /tmp/rec/ ; cd /tmp/rec
+///        in Core/Canvas.swift, first line of clip's body:   clipRecord(w, h, x, y, rw, rh)
+///        new file Linux/cliprec.swift:
+///          import Foundation
+///          private struct Block: Hashable { var a: Int32, b: Int32, c: Int32, d: Int32, e: Int32, f: Int32 }
+///          private var seen = Set<Block>(), armed = false
+///          func clipRecord(_ w: Int, _ h: Int, _ x: Int, _ y: Int, _ rw: Int, _ rh: Int) {
+///              if !armed { armed = true; atexit {
+///                  let dir = ProcessInfo.processInfo.environment["CLIP_DIR"] ?? "/tmp"
+///                  let text = seen.map { "\($0.a) \($0.b) \($0.c) \($0.d) \($0.e) \($0.f)\n" }.joined()
+///                  try? text.write(toFile: "\(dir)/clip.\(getpid())", atomically: true, encoding: .utf8) } }
+///              seen.insert(Block(a: Int32(w), b: Int32(h), c: Int32(x), d: Int32(y), e: Int32(rw), f: Int32(rh)))
+///          }
+///        tools/build-linux.sh build/rec, then with CLIP_DIR set: BIN=build/rec tools/golden.sh check, and build/rec with
+///        equiv_pictures (PICS_PER_TIER=6), equiv_strand, equiv_words, equiv_engine; sort -u the clip.* files into FILE.
+private func equivClip(_ file: String?) {
+    let blocks = clipBlocks()
+    let recorded = file.map { clipRecorded($0) } ?? (cases: 0, different: 0)
+    // control: a clip that is one column short must be seen
+    var control = 0, controlSeen = 0
+    for x in -3...10 { for rw in -2...12 {
+        control += 1
+        var r = refClip(7, 7, x, 0, rw, 3)
+        if let c = r { r = c.2 - 1 <= c.0 ? nil : (c.0, c.1, c.2 - 1, c.3) }
+        if !sameClip(Canvas(clear: 7, 7).clip(x, 0, rw, 3), r) { controlSeen += 1 }
+    } }
+    print("control (reference one column short, must differ wherever the block is in the picture): cases \(control), seen to differ \(controlSeen)")
+    let different = blocks.different + recorded.different
+    print("equiv_pictures clip: cases \(blocks.cases + recorded.cases), different \(different)")
+    if different != 0 || controlSeen == 0 { exit(1) }
+}
+private func sameClip(_ a: (x0: Int, y0: Int, x1: Int, y1: Int)?, _ b: (Int, Int, Int, Int)?) -> Bool {
+    guard let a = a, let b = b else { return a == nil && b == nil }
+    return a.x0 == b.0 && a.y0 == b.1 && a.x1 == b.2 && a.y1 == b.3
+}
+/// Parts 1 and 2: every block near small pictures, then large blocks on a 40 x 31 picture.
+private func clipBlocks() -> (cases: Int, different: Int) {
+    /// One block on both pictures: the clip itself, then rect, the usual shadow and another darkening, the bytes compared after each.
+    func block(_ a: RefCanvas, _ b: Canvas, _ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ n: Int) -> Int {
+        var d = 0
+        let hex = UInt32(truncatingIfNeeded: n &* 2654435761) & 0xffffff
+        if !sameClip(b.clip(x, y, rw, rh), refClip(b.w, b.h, x, y, rw, rh)) { d += 1 }
+        a.rect(x, y, rw, rh, RefRGB(hex)); b.rect(x, y, rw, rh, RGB(hex))
+        if a.px != b.px { d += 1 }
+        a.mult(x, y, rw, rh); b.mult(x, y, rw, rh)
+        if a.px != b.px { d += 1 }
+        let k = (Double(n % 11) / 10, Double(n % 7) / 6, Double(n % 5) / 4)
+        a.mult(x, y, rw, rh, k); b.mult(x, y, rw, rh, k)
+        if a.px != b.px { d += 1 }
+        return d
+    }
+    // 1. every block that starts up to 3 outside a small picture and reaches up to 5 past it, empty and negative sizes included
+    var small = 0, smallDifferent = 0
+    for (w, h) in [(1, 1), (2, 3), (5, 4), (7, 7)] {
+        let a = RefCanvas(w, h, fill: RefRGB(0x55797d)), b = Canvas(w, h, fill: RGB(0x55797d))
+        var n = 0
+        for x in -3...(w + 3) { for y in -3...(h + 3) { for rw in -2...(w + 5) { for rh in -2...(h + 5) {
+            n += 1; small += 4; smallDifferent += block(a, b, x, y, rw, rh, n)
+        } } } }
+    }
+    print("clip, rect, mult on small pictures, every block: cases \(small), different \(smallDifferent)")
+    // 2. large blocks (the tabled path of mult needs 1024 pixels and factors in 0...1)
+    var large = 0, largeDifferent = 0, tabled = 0, n = 0
+    let a = RefCanvas(40, 31, fill: RefRGB(0xc7b584)), b = Canvas(40, 31, fill: RGB(0xc7b584))
+    for x in -2...3 { for y in -2...3 { for rw in 30...44 { for rh in 26...35 {
+        n += 1; large += 4; largeDifferent += block(a, b, x, y, rw, rh, n)
+        if let c = refClip(40, 31, x, y, rw, rh), (c.2 - c.0) * (c.3 - c.1) >= 1024 { tabled += 1 }
+    } } } }
+    print("clip, rect, mult on a 40 x 31 picture, large blocks: cases \(large), different \(largeDifferent) (\(tabled) of 1024 pixels or more)")
+    return (small + large, smallDifferent + largeDifferent)
+}
+/// Part 3: `Canvas.clip` against refClip for every recorded block, one `w h x y rw rh` a line.
+/// A line that cannot be read counts as different.
+private func clipRecorded(_ file: String) -> (cases: Int, different: Int) {
+    guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { print("cannot read \(file)"); exit(1) }
+    var recorded = 0, different = 0, bad = 0, outside = 0
+    var canvases: [String: Canvas] = [:]
+    for line in text.split(separator: "\n") {
+        let v = line.split(separator: " ").compactMap { Int($0) }
+        if v.count != 6 || v[0] < 0 || v[1] < 0 { bad += 1; continue }
+        let key = "\(v[0]) x \(v[1])"
+        let cv = canvases[key] ?? Canvas(clear: v[0], v[1])
+        canvases[key] = cv
+        recorded += 1
+        let r = refClip(v[0], v[1], v[2], v[3], v[4], v[5])
+        if r == nil { outside += 1 }
+        if !sameClip(cv.clip(v[2], v[3], v[4], v[5]), r) { different += 1 }
+    }
+    print("clip on the recorded blocks of \(file): cases \(recorded), different \(different)",
+          "(\(canvases.count) picture sizes, \(outside) blocks wholly outside, \(bad) lines not read)")
+    return (recorded, different + bad)
+}
+
 func equivPictures(_ rest: [String]) {
     let lex = loadLex()
     let words = lex.entries.keys.sorted()
@@ -690,6 +797,7 @@ func equivPictures(_ rest: [String]) {
         print("equiv_pictures dump \(rest[1]): words \(from)..<\(to) of \(words.count) in \(rest[2])")
         return
     }
+    if rest.first == "clip" { equivClip(rest.count > 1 ? rest[1] : nil); return }
     if rest.first == "tiles" {
         // A count for the lower bound: on the all-land island, changing any one tile to sea changes the picture. So a painter
         // that leaves a tile unread paints two different islands alike: every one of the ROWS x COLS tiles has to be read.
