@@ -8,6 +8,8 @@ import Foundation
 // refPaintMasses, refLightIsland, refRenderIsland, refRenderThumb, refRenderDesk, refRenderChart. It shares with Core only the
 // island itself (Island, generateIsland) and the constants TILE, MAP_X0, MAP_W, MAP_H, COLS, ROWS.
 // The second half paints islands with both and compares the pictures byte for byte.
+// Changed since the copy (quality package Q3), each only because the same thing was deleted from Core and listed here:
+//   - refRenderIsland has no `night` parameter and no night branch (no caller in Core ever passed it; the night comparison went too).
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Reference: Core/Canvas.swift at 185c34a
@@ -394,7 +396,7 @@ enum RefPal {
 }
 
 /// Draws the island terrain as pixel art into a MAP_W x MAP_H buffer. Stones and gaps are drawn over it by the UI.
-func refRenderIsland(_ isl: Island, night: Bool = false) -> RefCanvas {
+func refRenderIsland(_ isl: Island) -> RefCanvas {
     let T = TILE
     let cv = RefCanvas(MAP_W, MAP_H, fill: RefPal.sea)
     func at(_ c: Int, _ r: Int) -> Character { return isl.at(c, r) }
@@ -477,9 +479,7 @@ func refRenderIsland(_ isl: Island, night: Bool = false) -> RefCanvas {
             cv.rect(lx + ln - 2, y + ly + 1, 2, 2, RefPal.cream); cv.set(lx + 5 + i * 2, y + ly + 2, RefPal.wdD)
         }
     } }
-    // by night the same island under a thin moon: everything keeps its place and loses its warmth
-    if night { cv.mult(0, 0, MAP_W, MAP_H, (0.40, 0.50, 0.76)) }
-    let paperC = night ? RefRGB(0xb9c6cc) : RefPal.paper, paperFar = night ? RefRGB(0xa9b8c0) : RefRGB(0xe2dac4), ghostC = night ? RefRGB(0xa3b2ba) : RefPal.ghost
+    let paperC = RefPal.paper, paperFar = RefRGB(0xe2dac4), ghostC = RefPal.ghost
     // the blank on whichever sides this island has it
     for r in 0..<ROWS {
         for c in 0..<COLS where at(c, r) == "X" {
@@ -748,12 +748,10 @@ func equivPictures(_ rest: [String]) {
     let madeUp = picMadeUpIslands()
     chosen += madeUp
 
-    var day = PicTally(), night = PicTally(), thumbs = PicTally(), decor = PicTally()
+    var day = PicTally(), thumbs = PicTally(), decor = PicTally()
     var parts = 0, partsDifferent = 0
     for (n, (name, isl)) in chosen.enumerated() {
         day.add("renderIsland \(name)", refRenderIsland(isl), renderIsland(isl))
-        // night for one island in four and for every fallback and made-up island (it is one more pass over the day picture)
-        if n % 4 == 0 || n >= fromWords { night.add("renderIsland night \(name)", refRenderIsland(isl, night: true), renderIsland(isl, night: true)) }
         thumbs.add("renderThumb 5 \(name)", refRenderThumb(isl, 5), renderThumb(isl, 5))
         if n % 4 == 0 || n >= fromWords { thumbs.add("renderThumb 3 \(name)", refRenderThumb(isl, 3), renderThumb(isl, 3)) }
         // the parts on their own, as exported: what they paint and what they return
@@ -835,15 +833,14 @@ func equivPictures(_ rest: [String]) {
     let hashing = ProcessInfo.processInfo.environment["SWIFT_DETERMINISTIC_HASHING"] != nil ? "fixed (SWIFT_DETERMINISTIC_HASHING)" : "per-process"
     print("equiv_pictures: hash seed \(hashing); islands \(chosen.count): \(fromWords) from words (tiers 1...8: \(tierCount[1...8].map { String($0) }.joined(separator: " ")); fallbacks among them \(wordFallbacks)), 8 fallback grids, \(madeUp.count) made up")
     print("renderIsland day:   pictures \(day.pictures), bytes \(day.bytes), different \(day.different)")
-    print("renderIsland night: pictures \(night.pictures), bytes \(night.bytes), different \(night.different)")
     print("renderThumb (5, 3): pictures \(thumbs.pictures), bytes \(thumbs.bytes), different \(thumbs.different)")
     print("renderDesk, renderChart: pictures \(decor.pictures), bytes \(decor.bytes), different \(decor.different)")
     print("paintGround, paintMasses, lightIsland on their own (pictures and returned arrays): cases \(parts), different \(partsDifferent)")
     print("hash2, smoothNoise, distanceField, Canvas and RGB calls: cases \(small), different \(smallDifferent)")
     print("control (one bit changed, must differ): pictures \(control.pictures), different \(control.different)")
-    for t in [day, night, thumbs, decor] where t.different > 0 { print("  first:", t.firstDifference) }
-    let total = day.pictures + night.pictures + thumbs.pictures + decor.pictures, totalBytes = day.bytes + night.bytes + thumbs.bytes + decor.bytes
-    let totalDifferent = day.different + night.different + thumbs.different + decor.different
+    for t in [day, thumbs, decor] where t.different > 0 { print("  first:", t.firstDifference) }
+    let total = day.pictures + thumbs.pictures + decor.pictures, totalBytes = day.bytes + thumbs.bytes + decor.bytes
+    let totalDifferent = day.different + thumbs.different + decor.different
     print("equiv_pictures: pictures \(total), bytes \(totalBytes), pictures differing \(totalDifferent); other cases \(parts + small), different \(partsDifferent + smallDifferent)")
     check(totalDifferent == 0 && partsDifferent == 0 && smallDifferent == 0 && control.different == 1, "equiv_pictures")
 }

@@ -19,7 +19,7 @@ enum Pal {
 }
 
 /// Draws the island terrain as pixel art into a MAP_W x MAP_H buffer. Stones and gaps are drawn over it by the UI.
-func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
+func renderIsland(_ isl: Island) -> Canvas {
     let T = TILE
     let cv = Canvas(MAP_W, MAP_H, fill: Pal.sea)
     // the tile letters as bytes: each letter is compared once here, with the same ==, and not again for every use
@@ -103,9 +103,7 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
             cv.rect(lx + ln - 2, y + ly + 1, 2, 2, Pal.cream); cv.set(lx + 5 + i * 2, y + ly + 2, Pal.wdD)
         }
     } }
-    // by night the same island under a thin moon: everything keeps its place and loses its warmth
-    if night { cv.mult(0, 0, MAP_W, MAP_H, (0.40, 0.50, 0.76)) }
-    let paperC = night ? RGB(0xb9c6cc) : Pal.paper, paperFar = night ? RGB(0xa9b8c0) : RGB(0xe2dac4), ghostC = night ? RGB(0xa3b2ba) : Pal.ghost
+    let paperC = Pal.paper, paperFar = RGB(0xe2dac4), ghostC = Pal.ghost
     // the blank on whichever sides this island has it
     for r in 0..<ROWS {
         for c in 0..<COLS where at(c, r) == TileCode.blank {
