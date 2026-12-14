@@ -9,6 +9,7 @@ import Foundation
 // island itself (Island, generateIsland) and the constants TILE, MAP_X0, MAP_W, MAP_H, COLS, ROWS.
 // The second half paints islands with both and compares the pictures byte for byte.
 // Changed since the copy (quality package Q3), each only because the same thing was deleted from Core and listed here:
+//   - RefCanvas.ring is gone, with the one line here that compared it (Canvas.ring had no caller in Core or iOS).
 //   - refRenderIsland has no `night` parameter and no night branch (no caller in Core ever passed it; the night comparison went too).
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -108,12 +109,6 @@ final class RefCanvas {
         }
         let edge = outline ?? fill
         for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, edge) }
-    }
-    func ring(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RefRGB) {
-        // small ellipse outline in a box
-        let cx = Double(x0 + x1) / 2, cy = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2, ry = Double(y1 - y0) / 2
-        var a = 0.0
-        while a < 6.2832 { set(Int((cx + rx * cos(a)).rounded()), Int((cy + ry * sin(a)).rounded()), c); a += 0.2 }
     }
 }
 
@@ -798,13 +793,12 @@ func equivPictures(_ rest: [String]) {
             for _ in 0..<400 {
                 let x = next(w + 12) - 6, y = next(h + 12) - 6, rw = next(w + 8) - 2, rh = next(h + 8) - 2, hex = UInt32(next(1 << 24))
                 let k = (Double(next(130)) / 100, Double(next(130)) / 100, Double(next(100)) / 100)
-                switch next(7) {
+                switch next(6) {
                 case 0: a.set(x, y, RefRGB(hex)); b.set(x, y, RGB(hex)); ac.set(x, y, RefRGB(hex)); bc.set(x, y, RGB(hex))
                 case 1: a.rect(x, y, rw, rh, RefRGB(hex)); b.rect(x, y, rw, rh, RGB(hex)); ac.rect(x, y, rw, rh, RefRGB(hex)); bc.rect(x, y, rw, rh, RGB(hex))
                 case 2: a.mult(x, y, rw, rh, (k.0 * 0.7, k.1 * 0.7, k.2)); b.mult(x, y, rw, rh, (k.0 * 0.7, k.1 * 0.7, k.2))
                 case 3: a.mult(x, y, rw, rh); b.mult(x, y, rw, rh)
                 case 4: a.line(x, y, x + rw, y + rh, RefRGB(hex)); b.line(x, y, x + rw, y + rh, RGB(hex))
-                case 5: a.ring(x, y, x + rw, y + rh, RefRGB(hex)); b.ring(x, y, x + rw, y + rh, RGB(hex))
                 default:
                     let pts = [(x, y), (x + rw, y + 1), (x + next(9), y + rh), (x - 3, y + next(9))]
                     let plain = next(2) == 0
