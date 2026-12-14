@@ -3,7 +3,7 @@ import Foundation
 /// Waves on an island. The reference's own screens show levels of 10 and of 12 waves.
 let NIGHTS = 10
 // night tuning, as in the Python reference
-var HP_A = 3.4, HP_T = 0.35, HP_N = 0.65
+var HP_A = 3.4, HP_T = 0.35
 /// Each wave is tougher than the last by this factor, and hits harder by ATK_G: growth that compounds, so a defence has to compound too.
 var HP_G = 1.38, ATK_G = 1.15, HP_GT = 0.0, ATK_A = 2.0, ATK_T = 0.25
 /// How hard each difficulty presses, in the reference's own proportions (Normal 0.07 up to Void 3).
@@ -13,7 +13,6 @@ func spawnGap(_ night: Int) -> Int { return night >= 3 ? 2 : 3 }
 let CNT_A = 0.10, CNT_N = 0.18
 /// Gap health multiplier, raised when stones gained real range so nights stay as hard as before.
 var GAP_HP = 3.6
-var ATK_DIV = 6
 let BAG: [Character] = Array("eeeeeeeeeeeeaaaaaaaaaiiiiiiiioooooooonnnnnnrrrrrrttttttsssssllllddddgggmmhhccbbppyyffuuuuwvkjxqz")
 
 func pyRound(_ x: Double) -> Int { return Int(x.rounded(.toNearestOrEven)) }
@@ -79,9 +78,6 @@ final class Stone {
     var nodes: [Cell] = []
     var harvests = 0
     var warcried = false
-    var trait: String { return sig?.text ?? (kinds[kind] ?? kinds["X"]!).trait }
-    /// The kind's trait plus every power, for the inspector.
-    var fullTrait: String { let p = powers.map { $0.short }; return p.isEmpty ? trait : (sig == nil ? (kinds[kind] ?? kinds["X"]!).trait + " · " : "") + p.joined(separator: ", ") }
 
     init(word: String, c: Int, r: Int, kind: Character, base: Int? = nil) {
         self.word = word; self.c = c; self.r = r; self.kind = kind
@@ -199,7 +195,6 @@ struct DawnReport {
     var kills = 0
     var lost: [String] = []
     var gained: [String: Int] = [:]
-    var grew = 0
 }
 
 /// What one beat carries from step to step. A value handed on `inout`, so nothing in it is a class property; the game
@@ -273,7 +268,6 @@ final class Game {
     var report = DawnReport()
     var terrainVersion = 0
     var wealthKills = 0
-    var bossKills = 0
     /// Line words standing now, longest first, for quests and for showing.
     var longestLine = 0
     /// Talents brought to this island.
@@ -422,9 +416,6 @@ final class Game {
     }
     /// What was set down today, in order, so it can be moved or taken back.
     private var placedToday: [(Stone, Bool)] = []
-    private var firstLoad: [Cell: [String: Int]] = [:]
-    /// What the last placed harvester brought in at once (for the interface to announce).
-    func firstLoadAt(_ c: Cell) -> [String: Int] { return firstLoad[c] ?? [:] }
     /// The last stone placed today can be taken back, as long as nothing has been told to it.
     var undoWord: String? {
         guard phase == .day, let last = placedToday.last, last.0.tells.isEmpty, stoneOn(last.0.cell) === last.0 else { return nil }
@@ -494,11 +485,6 @@ final class Game {
     @discardableResult
     func undoPlace() -> String? {
         guard let w = undoWord, let last = placedToday.last else { return nil }
-        if let got = firstLoad[last.0.cell] {
-            for (k, v) in got where res[k]! < v { _ = k; return nil }        // already spent: the stone stays
-            for (k, v) in got { res[k]! -= v }
-            firstLoad[last.0.cell] = nil
-        }
         placedToday.removeLast()
         removeStone(last.0)
         if last.1 { freeStones.append(w) } else { rack.append(contentsOf: Array(w)) }
@@ -582,11 +568,6 @@ final class Game {
         stones.append(s); setStone(s, at: s.cell)
         placedToday.append((s, free))
         rebearing()
-        // a harvester brings in its first load the moment it is placed, so it starts paying back today
-        if s.yields > 0 && !free {
-            let got = gather(c: s.c, r: s.r, reach: s.reach, cap: s.yields)
-            _ = got
-        }
         return nil
     }
     @discardableResult
@@ -710,7 +691,6 @@ final class Game {
         res["tar"]! -= hintCost; hintsUsed += 1
         return true
     }
-    let swapCost = 2
     /// New letters for the ones still in hand. Letters already spent on stones today are not given back:
     /// the swap replaces what is left, no more.
     func swapRack(keeping held: [Int] = []) -> Bool {
@@ -930,7 +910,7 @@ final class Game {
         let st = g.state
         if st.dead { return }
         g.state.dead = true; kills += 1; nightKills += 1; b.add(.gapGone(cell: st.p))
-        if g.kind == 3 { bossKills += 1; b.add(.bossGone(cell: st.p)) }
+        if g.kind == 3 { b.add(.bossGone(cell: st.p)) }
         if g.kind == 5 {
             for _ in 0..<2 { nextGap += 1; gaps.append(Gap(id: nextGap, p: st.p, hp: max(1, g.maxhp * 2 / 5), atk: max(1, g.atk * 2 / 3), every: 1, kind: 2)) }
         }
@@ -1283,8 +1263,8 @@ final class Game {
     private func dawn() {
         finishReport()
         for s in stones {
-            if s.kind == "B" { let g = max(1, s.base / 8); s.grow += g; report.grew += 1 }
-            if s.has(.grow) { s.grow += s.syn(.evergreen) ? 4 : 2; report.grew += 1 }
+            if s.kind == "B" { let g = max(1, s.base / 8); s.grow += g }
+            if s.has(.grow) { s.grow += s.syn(.evergreen) ? 4 : 2 }
             s.stats()
             // a night's wear mostly stays: stones mend a tenth by themselves, far more beside something that feeds them
             if s.cursed { continue }
