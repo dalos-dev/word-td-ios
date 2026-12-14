@@ -146,6 +146,7 @@ private func thinIntoBlank(_ cv: Canvas, _ tiles: TileCodes, _ paperC: RGB, _ pa
     var n14 = NoiseRows(14, 97, 0, W)
     defer { n14.free() }
     cv.px.withUnsafeMutableBytes { raw in
+        // `!`: cv is renderIsland's MAP_W x MAP_H picture (the only caller), so cv.px is not empty and has an address
         let pix = raw.baseAddress!
         for y in 0..<H {
             if spans[y / T].isEmpty { continue }
