@@ -91,7 +91,7 @@ final class Canvas {
             if e2 <= dx { err += dx; y += sy }
         }
     }
-    func polygon(_ pts: [(Int, Int)], fill: RGB, outline: RGB? = nil) {
+    func polygon(_ pts: [(Int, Int)], fill: RGB) {
         guard pts.count >= 3 else { return }
         var minY = Int.max, maxY = Int.min
         for p in pts { minY = min(minY, p.1); maxY = max(maxY, p.1) }
@@ -115,7 +115,6 @@ final class Canvas {
                 i += 2
             }
         }
-        let edge = outline ?? fill
-        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, edge) }
+        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, fill) }
     }
 }

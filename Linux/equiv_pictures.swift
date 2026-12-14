@@ -9,6 +9,7 @@ import Foundation
 // island itself (Island, generateIsland) and the constants TILE, MAP_X0, MAP_W, MAP_H, COLS, ROWS.
 // The second half paints islands with both and compares the pictures byte for byte.
 // Changed since the copy (quality package Q3), each only because the same thing was deleted from Core and listed here:
+//   - RefCanvas.polygon has no `outline` parameter (Canvas.polygon's was never passed in Core or iOS; only this check passed it).
 //   - RefCanvas.ring is gone, with the one line here that compared it (Canvas.ring had no caller in Core or iOS).
 //   - refRenderIsland has no `night` parameter and no night branch (no caller in Core ever passed it; the night comparison went too).
 
@@ -83,7 +84,7 @@ final class RefCanvas {
             if e2 <= dx { err += dx; y += sy }
         }
     }
-    func polygon(_ pts: [(Int, Int)], fill: RefRGB, outline: RefRGB? = nil) {
+    func polygon(_ pts: [(Int, Int)], fill: RefRGB) {
         guard pts.count >= 3 else { return }
         var minY = Int.max, maxY = Int.min
         for p in pts { minY = min(minY, p.1); maxY = max(maxY, p.1) }
@@ -107,8 +108,7 @@ final class RefCanvas {
                 i += 2
             }
         }
-        let edge = outline ?? fill
-        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, edge) }
+        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, fill) }
     }
 }
 
@@ -801,9 +801,7 @@ func equivPictures(_ rest: [String]) {
                 case 4: a.line(x, y, x + rw, y + rh, RefRGB(hex)); b.line(x, y, x + rw, y + rh, RGB(hex))
                 default:
                     let pts = [(x, y), (x + rw, y + 1), (x + next(9), y + rh), (x - 3, y + next(9))]
-                    let plain = next(2) == 0
-                    a.polygon(pts, fill: RefRGB(hex), outline: plain ? nil : RefRGB(hex ^ 0xffffff))
-                    b.polygon(pts, fill: RGB(hex), outline: plain ? nil : RGB(hex ^ 0xffffff))
+                    a.polygon(pts, fill: RefRGB(hex)); b.polygon(pts, fill: RGB(hex))
                 }
                 let gx = next(w + 4) - 2, gy = next(h + 4) - 2
                 small += 4
