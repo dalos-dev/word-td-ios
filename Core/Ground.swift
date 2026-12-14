@@ -230,6 +230,7 @@ func startDistances(_ d: UnsafeMutablePointer<Float>, _ tiles: TileCodes, _ span
     let onCode: Float = complement ? 9999 : 0, offCode: Float = complement ? 0 : 9999
     tiles.rows.withUnsafeBufferPointer { codes in
         for y in 0..<H {
+            // `!`: tiles.rows has ROWS * MAP_W > 0 codes (TileCodes.init)
             let r = y / T, row = codes.baseAddress! + r * W
             let marginInside = leftMargin && (tiles.grid[r * COLS] == code) != complement
             for rr in max(0, (y - 1) / T)...min(ROWS - 1, (y + 1) / T) { for s in spans[rr] {
@@ -317,11 +318,13 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 
     tiles.rows.withUnsafeBufferPointer { codes in
         cv.px.withUnsafeMutableBytes { raw in
+            // `!`: the precondition above gives cv.px N * 4 > 0 bytes, and a buffer that is not empty has an address
             let pix = raw.baseAddress!
             for y in 0..<H {
                 n11.setRow(y); n5.setRow(y); n17.setRow(y); n6.setRow(y); n31.setRow(y); n13.setRow(y); n9.setRow(y); n4.setRow(y); n23.setRow(y)
                 // without a river tile the river's distance is 9999 everywhere and no pixel is river: its two noises are never read
                 if anyRiver { n7.setRow(y); nRiver.setRow(y * 3) }
+                // `!`: tiles.rows has ROWS * MAP_W > 0 codes (TileCodes.init)
                 let code = codes.baseAddress! + (y / T) * W
                 let ly = y % T, brow = bayer + (y & 3) * 4
                 var i = y * W
@@ -454,6 +457,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
         var n9 = NoiseRows(9, 71, b.x0, b.x1), n13 = NoiseRows(13, 72, b.x0, b.x1), n10 = NoiseRows(10, 73, b.x0, bandW)
         defer { n9.free(); n13.free(); n10.free() }
         cv.px.withUnsafeMutableBytes { raw in
+            // `!`: the precondition above gives cv.px N * 4 > 0 bytes, and a buffer that is not empty has an address
             let pix = raw.baseAddress!
             for y in b.y0..<b.y1 where !b.spans[y / T].isEmpty {
                 n9.setRow(y); n13.setRow(y); n10.setRow(y * 2)
@@ -518,6 +522,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
             for s in b.spans[y / T] { for x in s.0..<s.1 where d[y * W + x] > Float(1.0 + 3.2 * n8.value(x)) { rock[y * W + x] = true } }
         }
         cv.px.withUnsafeMutableBytes { raw in
+            // `!`: the precondition above gives cv.px N * 4 > 0 bytes, and a buffer that is not empty has an address
             let pix = raw.baseAddress!
             // bottom row first, so that each column knows how much rock lies just below (a pixel's colour depends on the mask
             // and on where it is, not on the order the pixels are painted in)
@@ -599,6 +604,7 @@ func lightIsland(_ cv: Canvas, _ tiles: TileCodes, kind: [UInt8], rock: [Bool]) 
     }
     for x in 0..<W { xw[x] = Double(x) / Double(W) }
     cv.px.withUnsafeMutableBufferPointer { px in
+        // `!`: the precondition above gives cv.px N * 4 > 0 bytes, and a buffer that is not empty has an address
         var p = px.baseAddress!, i = 0
         for y in 0..<H {
             let yh = Double(y) / Double(H)
