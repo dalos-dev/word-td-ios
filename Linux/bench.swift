@@ -418,9 +418,11 @@ let benchCases: [BenchCase] = [
         return { t in t.region { var n = 0; for w in asks { if let i = st.index(of: w) { n &+= i } }; benchSink &+= n }; return asks.count }
     },
     BenchCase(name: "probe_strand_tables", reps: 5) {
-        // the least any builder of the chart's tables does, by count: it stores each entry of wordAt (210,600), pixelOf
-        // and tiers (78,893 each) once, copied from ready-made tables, and reads each letter of each word once (a sum
-        // over the 573,778 bytes laid end to end). No scoring, no ordering, no geometry.
+        // what this toolchain was observed to spend on the counted work of the three-table chart and nothing else: it
+        // stores each entry of wordAt (210,600), pixelOf and tiers (78,893 each) once, copied from ready-made tables,
+        // and reads each letter of each word once (a sum over the 573,778 bytes laid end to end). No scoring, no
+        // ordering, no geometry. Its Ir is a measurement, not a bound, and the count is of this design's tables: a
+        // chart kept in other tables could store fewer entries.
         let lex = loadLex(); let st = Strand(lex: lex)
         let pixelOf = st.pixelOf, wordAt = st.wordAt
         let tiers = (0..<st.words.count).map { UInt8(st.tier($0)) }
