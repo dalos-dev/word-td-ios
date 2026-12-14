@@ -340,15 +340,15 @@ let benchCases: [BenchCase] = [
     // ---- sprites ----
     BenchCase(name: "stone_first", reps: 1) {
         // the first stone picture of a process: stone_plain plus whatever is set up once
-        return { t in t.region { benchKeep(renderStone(kind: "W", kindColour: 0x8794a0, powers: [], combos: [], bearing: false)) }; return STONE_W * STONE_H }
+        return { t in t.region { benchKeep(renderStone(kind: "W", powers: [], combos: [], bearing: false)) }; return STONE_W * STONE_H }
     },
     BenchCase(name: "stone_plain", reps: 200) {
-        return { t in t.region { benchKeep(renderStone(kind: "W", kindColour: 0x8794a0, powers: [], combos: [], bearing: false)) }; return STONE_W * STONE_H }
+        return { t in t.region { benchKeep(renderStone(kind: "W", powers: [], combos: [], bearing: false)) }; return STONE_W * STONE_H }
     },
     BenchCase(name: "stone_full", reps: 200) {
         let st: [Signature] = [.burn, .poison, .slow, .pierce, .far]
         let sy = Synergy.allCases.filter { st.contains($0.pair.0) && st.contains($0.pair.1) }
-        return { t in t.region { benchKeep(renderStone(kind: "W", kindColour: 0x8794a0, powers: st, combos: sy, bearing: true, kin: true, letter: "q")) }; return STONE_W * STONE_H }
+        return { t in t.region { benchKeep(renderStone(kind: "W", powers: st, combos: sy, bearing: true, kin: true, letter: "q")) }; return STONE_W * STONE_H }
     },
     BenchCase(name: "erasures_all", reps: 50) {
         var px = 0
