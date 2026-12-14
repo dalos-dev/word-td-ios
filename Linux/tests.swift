@@ -249,10 +249,10 @@ func runTests() {
     let rose = landmark(gc, cp[3].c, cp[3].r); let th0 = rose.thorn
     check(rose.has(.thorns) && gc.tell("hard", cp[3].c, cp[3].r) == nil && rose.syn(.bastion) && rose.thorn == th0 * 2 && rose.combos.contains(.bastion), "HARD on ROSE makes Bastion and doubles its thorns")
     let k1 = stoneKey(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), k0 = stoneKey(kind: rose.kind, powers: [.thorns], combos: [], bearing: false)
-    let art1 = renderStone(kind: rose.kind, kindColour: 0x6f9a4d, powers: rose.powers, combos: rose.combos, bearing: false), art0 = renderStone(kind: rose.kind, kindColour: 0x6f9a4d, powers: [.thorns], combos: [], bearing: false)
+    let art1 = renderStone(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), art0 = renderStone(kind: rose.kind, powers: [.thorns], combos: [], bearing: false)
     check(k1 != k0 && art1.px != art0.px, "a modified stone looks different")
     var looks = Set<[UInt8]>()
-    for p in Signature.allCases { looks.insert(renderStone(kind: "W", kindColour: 0x8794a0, powers: [p], combos: [], bearing: false).px) }
+    for p in Signature.allCases { looks.insert(renderStone(kind: "W", powers: [p], combos: [], bearing: false).px) }
     check(looks.count == Signature.allCases.count, "every power marks a stone its own way (\(looks.count) of \(Signature.allCases.count))")
     // swapping leaves alone the letters held for the word being spelled
     let gsw = Game(lex: lex, word: "tide", seed: 12); let heldBefore = gsw.rack
