@@ -39,7 +39,7 @@ func renderErasure(_ kind: Int) -> Canvas {
         for x in 8..<28 where x % 5 != 0 { marks.append((x, 11, shade)); marks.append((x, 23, shade)) }
     case 4:     // seep: a pool that runs downhill
         blob(7.0, 0.8, 4, 0.3, oy: -3, sx: 1.35, sy: 0.8)
-        for (x, len, w) in [(8, 4, 1), (13, 11, 2), (20, 6, 1)] { for j in 0..<len { for a in 0..<w { mark(x + a, 14 + j) } } }
+        for (x, len, w) in [(7, 4, 2), (11, 7, 1), (15, 9, 2), (19, 5, 1), (22, 3, 1)] { for j in 0..<len { for a in 0..<w { mark(x + a, 14 + j) } } }
     case 5:     // tear: a rip with a ragged side
         for y in 4..<25 { let w = 3 + (y - 4) * 9 / 20; let jag = [0, 2, 1, 3, 0, 2][y % 6]; for x in (14 - w / 2 - jag)..<(14 + w / 2 + 2) { mark(x, y) } }
         for y in 6..<24 { marks.append((14 + (y % 4 < 2 ? 0 : 1), y, shade)) }
