@@ -9,53 +9,17 @@ private struct Dice {
     mutating func upTo(_ n: Int) -> Int { return next() % max(1, n) }
 }
 
-/// The desk under the map: dark boards with a brass rail along the top edge.
+/// The desk under the map.
 func renderDesk(_ w: Int, _ h: Int) -> Canvas {
-    let base = RGB(0x2c221a)
-    let cv = Canvas(w, h, fill: base)
-    var d = Dice(s: 77)
-    let railH = 3
-    let boardH = 33
-    var y = railH
-    var row = 0
-    while y < h {
-        // each row is a run of boards with butt joints at different places
-        var x = -d.upTo(120)
-        while x < w {
-            let len = 150 + d.upTo(170)
-            let tone = 0.92 + Double(d.upTo(17)) / 100
-            let board = base.shade(tone)
-            cv.rect(x, y, len, boardH, board)
-            // grain: a few long faint streaks, some lighter, some darker
-            for _ in 0..<(7 + d.upTo(5)) {
-                let gy = y + 3 + d.upTo(boardH - 6)
-                let gx = x + d.upTo(len)
-                let gl = 18 + d.upTo(90)
-                let c = board.shade(d.upTo(2) == 0 ? 0.86 : 1.13)
-                for i in 0..<gl where gx + i < x + len - 1 { cv.set(gx + i, gy + (i > gl / 2 && d.upTo(9) == 0 ? 1 : 0), c) }
-            }
-            if d.upTo(4) == 0 {
-                // a knot
-                let kx = x + 20 + d.upTo(max(1, len - 40)), ky = y + 8 + d.upTo(boardH - 16)
-                cv.rect(kx, ky, 5, 3, board.shade(0.7)); cv.rect(kx + 1, ky + 1, 3, 1, board.shade(0.5))
-                cv.ring(kx - 2, ky - 1, kx + 6, ky + 3, board.shade(0.86))
-            }
-            cv.rect(x + len - 1, y, 1, boardH, RGB(0x17110c))
-            cv.rect(x + len, y, 1, boardH, board.shade(1.12))
-            x += len
-        }
-        cv.rect(0, y, w, 1, RGB(0x15100b))
-        cv.rect(0, y + 1, w, 1, base.shade(1.22))
-        y += boardH; row += 1
-    }
-    // the shadow the rail throws on the boards
-    cv.mult(0, railH, w, 2, (0.55, 0.55, 0.55)); cv.mult(0, railH + 2, w, 2, (0.8, 0.8, 0.8))
-    // brass rail
-    cv.rect(0, 0, w, 1, RGB(0xf0d48a))
-    cv.rect(0, 1, w, 1, RGB(0xc19a48))
-    cv.rect(0, 2, w, 1, RGB(0x7d5f24))
-    var rx = 14
-    while rx < w { cv.set(rx, 1, RGB(0x6e5524)); cv.set(rx + 1, 1, RGB(0x6e5524)); rx += 46 }
+    // a chart table: dark baize the colour of deep water, lighter toward the rail, with the weave just visible
+    let cv = Canvas(w, h, fill: RGB(0x17242a))
+    for y in 0..<h { for x in 0..<w {
+        let fall = 1.08 - 0.16 * Double(y) / Double(max(1, h))
+        let weave = ((x + y) & 1 == 0 ? 1.0 : 0.965) * (hash2(x, y, 5) > 0.93 ? 1.07 : 1) * (hash2(x / 3, y, 6) < 0.04 ? 0.9 : 1)
+        cv.set(x, y, RGB(0x17242a).shade(fall * weave))
+    } }
+    cv.mult(0, 3, w, 2, (0.6, 0.6, 0.6)); cv.mult(0, 5, w, 3, (0.82, 0.82, 0.82))
+    cv.rect(0, 0, w, 1, RGB(0xe9cf8c)); cv.rect(0, 1, w, 1, RGB(0xb8924a)); cv.rect(0, 2, w, 1, RGB(0x6e5524))
     return cv
 }
 

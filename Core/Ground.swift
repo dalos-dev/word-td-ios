@@ -18,7 +18,7 @@ func smoothNoise(_ x: Int, _ y: Int, _ scale: Int, _ s: Int = 0) -> Double {
 private let bayer4: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { (Double($0) + 0.5) / 16 }
 
 /// Distance in pixels from every pixel to the nearest pixel where `inside` is true (two-pass chamfer).
-private func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
+func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
     var d = [Float](repeating: 9999, count: w * h)
     for i in 0..<(w * h) where inside[i] { d[i] = 0 }
     let o: Float = 1, g: Float = 1.4142
@@ -81,7 +81,7 @@ func paintGround(_ cv: Canvas, _ isl: Island) {
             } else {
                 // broad patches of lighter and darker turf, edges broken up by the dither
                 let n = 0.65 * smoothNoise(x, y, 31, 11) + 0.35 * smoothNoise(x, y, 13, 12) + (b - 0.5) * 0.14
-                col = n > 0.62 ? grL : n < 0.36 ? grD : grM
+                col = n > 0.66 ? grL : n < 0.31 ? grD : grM
                 if Double(dRiver[i]) < 4.5 { col = mud }
             }
         } else if k == 1 {
@@ -120,6 +120,10 @@ func paintGround(_ cv: Canvas, _ isl: Island) {
         if kind[i] != 0 { continue }
         let c = cv.get(x, y)
         let turf = c == grM || c == grL || c == grD
+        if turf && smoothNoise(x, y, 23, 91) > 0.78 && hash2(x, y, 92) > 0.993 && kind[i - W] == 0 {
+            // sea-pinks where the ground suits them
+            cv.set(x, y, RGB(0x5f6a48)); cv.set(x, y - 1, hash2(x, y, 93) > 0.5 ? RGB(0xe6dfc8) : RGB(0xc9a0a8)); continue
+        }
         if turf && hash2(x, y, 51) > 0.992 && kind[i - W] == 0 {
             cv.set(x, y, grD.shade(0.88)); cv.set(x, y - 1, grL.shade(1.06))
         }

@@ -27,10 +27,10 @@ let MAP_Y = 0.0
 let BAR_Y = 288.0
 
 enum Ink {
-    static let panel: UInt32 = 0x121a24, panel2: UInt32 = 0x22303f, line: UInt32 = 0x2b3a52
+    static let panel: UInt32 = 0x121d23, panel2: UInt32 = 0x213238, line: UInt32 = 0x2c4047
     static let cream: UInt32 = 0xefe6cc, mute: UInt32 = 0xa69f8e, amber: UInt32 = 0xe2a94a, red: UInt32 = 0xb8402f
-    static let paper: UInt32 = 0xe9e0c6, paperD: UInt32 = 0xc9bd9c, ink: UInt32 = 0x1d2836, inkMute: UInt32 = 0x6b6450, brass: UInt32 = 0xc19a48, wood: UInt32 = 0x2c221a, well: UInt32 = 0x17110c
-    static let dark: UInt32 = 0x16202e, teal: UInt32 = 0x7fc4bb, green: UInt32 = 0x9cc46a, sea: UInt32 = 0x55797d
+    static let paper: UInt32 = 0xe9e0c6, paperD: UInt32 = 0xc9bd9c, ink: UInt32 = 0x1d2836, inkMute: UInt32 = 0x6b6450, brass: UInt32 = 0xc19a48, wood: UInt32 = 0x17242a, well: UInt32 = 0x0d161a
+    static let dark: UInt32 = 0x141c20, teal: UInt32 = 0x7fc4bb, green: UInt32 = 0x9cc46a, sea: UInt32 = 0x55797d
 }
 
 let shoreWords = ["tide", "sea", "tar", "net", "oar", "salt", "sand", "reef", "eel", "tern", "seal", "rain", "star", "dune", "isle", "moon", "ant", "ear", "tin", "nest", "stone", "tree", "road", "door", "rose", "toad", "hand", "anchor", "lantern", "harbor", "gull", "kelp", "wreck", "storm", "beacon", "shell", "rope", "mast", "hull", "crab", "cove", "wave", "fog", "boat", "sail", "ship", "coast", "shore", "cloud", "bird", "fish", "compass", "driftwood", "cormorant", "lighthouse", "shingle", "whale", "squall", "jetty", "quay", "buoy", "wharf", "skiff", "kayak", "pebble", "barnacle", "foghorn", "mackerel", "shipwreck", "jellyfish", "puffin", "walrus", "zephyr", "quartz", "flotsam", "bulwark", "keeper", "sailor", "pilot", "bell", "candle", "window", "garden", "hammer", "bridge", "river", "forest", "winter", "silver", "copper", "thunder", "shadow", "whisper", "journey", "kitchen", "blanket", "chimney", "hawk", "fox", "wolf", "moth", "wax", "jar", "key", "box", "lamp", "torch", "clock", "ladder", "basket", "bottle", "bucket", "button", "cabin", "castle", "cellar", "chapel", "cliff", "cradle", "dagger", "feather", "fiddle", "flame", "flour", "ghost", "glove", "harp", "helmet", "hinge", "honey", "island", "ivory", "jacket", "kettle", "knife", "lemon", "letter", "mirror", "needle", "orchard", "oyster", "paddle", "pepper", "pillow", "pocket", "rabbit", "ribbon", "saddle", "shovel", "sparrow", "spider", "thimble", "thistle", "tunnel", "velvet", "violin", "wagon", "walnut", "whistle", "willow", "wizard", "anvil", "badger", "beetle", "bramble", "cobweb", "cricket", "falcon", "heron", "juniper", "lichen", "magpie", "marsh", "nettle", "otter", "pigeon", "plover", "quill", "raven", "sedge", "thrush", "weasel", "harpoon", "lobster", "mussel", "osprey", "pelican", "sextant", "trawler", "urchin", "vessel", "whelk", "zenith", "jackdaw", "kingfisher", "quicksand", "breakwater"]
@@ -369,9 +369,9 @@ final class App {
     private func hit(_ x: Double, _ y: Double, _ w: Double, _ h: Double, label: String = "", _ f: @escaping () -> Void) { hits.append((x * tk + tx, y * tk + ty, w * tk, h * tk, f, label)) }
     /// A dark slate panel in a thin brass frame: menus, messages, anything laid over the map.
     private func panel(_ x: Double, _ y: Double, _ w: Double, _ h: Double) {
-        rect(x + 1, y + 3, w, h, 0x000000, 0.22, r: 8)
-        rect(x, y, w, h, Ink.panel, 0.97, r: 8); stroke(x, y, w, h, Ink.brass, 0.6, r: 8)
-        stroke(x + 2.5, y + 2.5, w - 5, h - 5, 0xffffff, 0.05, r: 6)
+        rect(x + 1, y + 3, w, h, 0x000000, 0.28, r: 5)
+        rect(x, y, w, h, Ink.panel, 0.98, r: 5); stroke(x, y, w, h, Ink.brass, 0.45, r: 5)
+        stroke(x + 2.5, y + 2.5, w - 5, h - 5, 0xffffff, 0.04, r: 3)
     }
     /// A sheet of chart paper: cards and pages on the logbook.
     private func paper(_ x: Double, _ y: Double, _ w: Double, _ h: Double, on: Bool = false) {
@@ -400,23 +400,23 @@ final class App {
     /// style: 0 quiet (slate), 1 primary (a brass plate), 2 disabled
     private func button(_ label: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, style: Int = 0, sub: String? = nil, size: Double = 12, _ f: @escaping () -> Void) {
         if style == 1 {
-            rect(x, y + 2, w, h, 0x000000, 0.3, r: 7)
-            rect(x, y, w, h, 0x8f6a22, 1, r: 7)
-            rect(x, y, w, h - 3, Ink.amber, 1, r: 7)
-            rect(x + 5, y + 1.5, w - 10, 1.5, 0xf6dc98, 0.9)
-            if w >= 80 && h >= 30 { for (ax, ay) in [(5.0, 5.0), (w - 8, 5), (5, h - 11), (w - 8, h - 11)] { rect(x + ax, y + ay, 3, 3, 0x8f6a22, 1, r: 1.5); rect(x + ax, y + ay, 1.5, 1.5, 0xf6dc98, 0.9) } }
+            // the one bright thing on the desk: a brass plate
+            rect(x, y + 2, w, h, 0x000000, 0.35, r: 4)
+            rect(x, y, w, h, 0x7a5a1e, 1, r: 4)
+            rect(x, y, w, h - 2, 0xd0a04e, 1, r: 4)
+            rect(x + 4, y + 1, w - 8, 1, 0xf4dfa6, 0.85)
         } else if style == 0 {
-            rect(x, y + 2, w, h, 0x000000, 0.28, r: 7)
-            rect(x, y, w, h, 0x131b25, 1, r: 7)
-            rect(x, y, w, h - 3, Ink.panel2, 1, r: 7)
-            rect(x + 5, y + 1.5, w - 10, 1, 0xffffff, 0.12)
-            stroke(x, y, w, h, Ink.brass, 0.38, r: 7)
+            rect(x, y + 2, w, h, 0x000000, 0.3, r: 4)
+            rect(x, y, w, h, 0x0e181d, 1, r: 4)
+            rect(x, y, w, h - 2, Ink.panel2, 1, r: 4)
+            rect(x + 4, y + 1, w - 8, 1, 0xffffff, 0.10)
+            stroke(x, y, w, h - 1, Ink.brass, 0.32, r: 4)
         } else {
-            rect(x, y, w, h, 0x131b25, 0.45, r: 7)
-            stroke(x, y, w, h, 0xffffff, 0.07, r: 7)
+            rect(x, y, w, h, 0x0e181d, 0.35, r: 4)
+            stroke(x, y, w, h, 0xffffff, 0.06, r: 4)
         }
         let ink: UInt32 = style == 1 ? Ink.dark : style == 2 ? 0x7d7668 : Ink.cream
-        let th = style == 2 ? h : h - 3
+        let th = style == 2 ? h : h - 2
         if let sub = sub {
             let lh = size * 1.2
             text(label, x + 3, y + th / 2 - lh - 1, w - 6, lh, size: size, weight: 800, color: ink, align: 1)
@@ -844,7 +844,7 @@ final class App {
         button("Choose a word", 410, 350, 130, 30, size: 11) { [unowned self] in self.typed = ""; self.screen = .chart }
         button("The Archipelago", 548, 350, 130, 30, style: 1, size: 11) { [unowned self] in self.openStrand() }
         button("Keeper", 686, 350, 146, 30, style: talentPoints > 0 ? 1 : 0, sub: nil, size: 11) { [unowned self] in self.showKeeper = true }
-        text("build 0.21", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
+        text("build 0.22", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
     }
 
     private func openStrand() {
@@ -1027,8 +1027,8 @@ final class App {
         let x = tx + 2, y = ty - 2
         let a = ghost ? 0.7 : 1.0
         let combos = s.combos
-        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin)
-        if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: combos, bearing: bearing, kin: s.kin), 1) }
+        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
+        if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
         let live = !ghost && s.c >= 0
         let night = game?.phase == .night
         if live && (night || selected == s.cell) {
@@ -1040,12 +1040,12 @@ final class App {
             if s.has(.inspire) { ring(x + 10, y + 12, 20, Signature.inspire.colour, 0.25 + 0.2 * pulse, lw: 1) }
             if s.has(.toll) && night { ring(x + 10, y + 12, 14 + (clock * 14).truncatingRemainder(dividingBy: 14), Signature.toll.colour, 0.3, lw: 1) }
         }
-        rect(x + 4, y + 22, 20, 5, 0x000000, 0.2 * a)
+        // its shadow falls south-east, longest at the foot
+        rect(x + 2, y + 23, 21, 3, 0x1a2230, 0.30 * a); rect(x + 5, y + 26, 19, 2, 0x1a2230, 0.18 * a); rect(x + 20, y + 8, 3, 15, 0x1a2230, 0.22 * a); rect(x + 23, y + 12, 2, 12, 0x1a2230, 0.12 * a)
         image(key, x - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
         if live && s.has(.rage) && s.hp < s.maxhp { rect(x + 1, y + 1, 18, 17, 0xe04a3a, 0.5 * (1 - Double(s.hp) / Double(max(1, s.maxhp)))) }
         if live && night && s.has(.burn) { rect(x + 4 + Double(Int(clock * 9) % 2), y + 11 - Double(Int(clock * 7) % 2), 1, 1, 0xfff0a0) }
         if live && night && s.has(.chain) && Int(clock * 6) % 3 == 0 { rect(x + 7, y + 18, 1, 2, 0xffffff) }
-        text(String(s.initial).uppercased(), x, y + 1, 20, 17, size: 12, weight: 800, color: bearing ? Ink.amber : Ink.cream, align: 1, alpha: a, serif: true)
         if !s.tells.isEmpty {
             // a modified stone wears a badge with the number of modifiers
             rect(x + 15, y + 12, 9, 9, Ink.teal, a, r: 4.5)
@@ -1911,7 +1911,7 @@ final class App {
             text(row.1, L + 104, ry, leftW - 104, 18, size: 10.5)
         }
         let x = blockX
-        text("Landmarks mend a fifth. Unused letters stay; the rack is refilled.", x, y0 + 6, 312, 34, size: 10, color: Ink.mute, align: 1)
+        text("Landmarks are not repaired. Unused letters stay; the rack is refilled.", x, y0 + 6, 312, 34, size: 10, color: Ink.mute, align: 1)
         button(g.endless ? "Send night \(g.night + 1)" : "Start day \(g.night + 1)", x, y0 + 44, 312, 54, style: 1, size: 15) { [unowned self] in
             g.nextDay(); self.inspect = nil; self.selected = nil; self.refreshDay()
         }

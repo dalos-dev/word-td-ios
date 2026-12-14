@@ -97,24 +97,23 @@ func renderIsland(_ isl: Island) -> Canvas {
             while k < T { cv.set(max(0, x + k), y, Pal.ghost); cv.set(x, y + k, Pal.ghost); k += 4 }
         }
     }
-    for r in 0..<ROWS {
-        for c in 0..<COLS where at(c, r) == "X" {
-            let (x, y) = xy(c, r)
-            for (a, b) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                if c + a < 0 || c + a >= COLS || r + b < 0 || r + b >= ROWS || at(c + a, r + b) == "X" { continue }
-                var er = RNG(UInt64(c * 101 + r * 37 + (a + 2) * 5 + (b + 2) * 11 + 50))
-                for _ in 0..<er.int(3, 6) {
-                    let s = [4, 4, 6, 8][er.int(4)], depth = er.int(0, 15) / 2 * 2, along = er.int(0, T - s) / 2 * 2
-                    if a != 0 { cv.rect(x + (a > 0 ? T + depth : -depth - s), y + along, s, s, Pal.paper) }
-                    else { cv.rect(x + along, y + (b > 0 ? T + depth : -depth - s), s, s, Pal.paper) }
-                }
-                for _ in 0..<2 {
-                    let s = [4, 6][er.int(2)], depth = er.int(0, 8) / 2 * 2, along = er.int(0, T - s) / 2 * 2
-                    let col = cv.get(x + a * T + T / 2, y + b * T + T / 2)
-                    if a != 0 { cv.rect(x + (a > 0 ? T - depth - s : depth), y + along, s, s, col) }
-                    else { cv.rect(x + along, y + (b > 0 ? T - depth - s : depth), s, s, col) }
-                }
-            }
+    // the unwritten edge does not end at a line: the island thins into it, pixel by pixel
+    do {
+        var blank = [Bool](repeating: false, count: MAP_W * MAP_H)
+        var any = false
+        for y in 0..<MAP_H { for x in 0..<MAP_W where at((x - MAP_X0) >= 0 ? (x - MAP_X0) / T : -1, y / T) == "X" || (x < MAP_X0 && at(0, y / T) == "X") { blank[y * MAP_W + x] = true; any = true } }
+        if any {
+            let d = distanceField(MAP_W, MAP_H, blank)
+            let b8: [Int] = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
+            let reach = 46.0
+            for y in 0..<MAP_H { for x in 0..<MAP_W {
+                let dd = Double(d[y * MAP_W + x])
+                if dd <= 0 || dd > reach { continue }
+                // coarse cells, so it goes in flecks and not in a haze
+                let cx = x / 2, cy = y / 2
+                let t = 1 - dd / reach + (smoothNoise(x, y, 14, 97) - 0.5) * 0.5
+                if t * t > (Double(b8[(cy & 7) * 8 + (cx & 7)]) + 0.5) / 64 { cv.set(x, y, dd < 10 ? Pal.paper : RGB(0xe2dac4)) }
+            } }
         }
     }
     // timber lies as driftwood on the sand
