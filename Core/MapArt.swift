@@ -5,17 +5,12 @@ let MAP_X0 = 2
 let MAP_W = 844
 let MAP_H = ROWS * TILE
 
-// muted, overcast palette: teal sea, ochre-olive land, slate rock, rust iron, cream fog
+// the named colours still in use: outline, sea, driftwood, paper and its marks (the ground's own colours are in Ground.swift)
 enum Pal {
     static let out = RGB(0x1d2836)
-    static let sea = RGB(0x55797d), seaL = RGB(0x6a8f90), seaD = RGB(0x496b72), foam = RGB(0xe6dfc8)
-    static let grA = RGB(0x8b9163), grB = RGB(0x858b5e), grD = RGB(0x6c7450), sand = RGB(0xc7b584)
-    static let rkHi = RGB(0x93a0a4), rkL = RGB(0x74828c), rkM = RGB(0x596777), rkD = RGB(0x3f4c5e), rkDD = RGB(0x2c3748)
-    static let pineL = RGB(0x567565), pineM = RGB(0x3e5c55), pineD = RGB(0x2b4447), floor = RGB(0x5d6a4e)
-    static let water = RGB(0x5f8a8c), waterL = RGB(0x7fa6a2)
-    static let irL = RGB(0xb06a4c), irD = RGB(0x5c2e2d), wdL = RGB(0xa8855e), wdM = RGB(0x7f6046), wdD = RGB(0x574131)
-    static let tar = RGB(0x1c212e), tarL = RGB(0x3c4660), salt = RGB(0xe4e0d0), saltD = RGB(0xbfc4c0), saltL = RGB(0xf6f3e8)
-    static let paper = RGB(0xece6d4), ghost = RGB(0xd6cfba), cream = RGB(0xefe6cc), red = RGB(0xb8402f), amber = RGB(0xe2a94a), teal = RGB(0x7fc4bb)
+    static let sea = RGB(0x55797d)
+    static let wdL = RGB(0xa8855e), wdM = RGB(0x7f6046), wdD = RGB(0x574131)
+    static let paper = RGB(0xece6d4), ghost = RGB(0xd6cfba), cream = RGB(0xefe6cc), red = RGB(0xb8402f)
 }
 
 /// Draws the island terrain as pixel art into a MAP_W x MAP_H buffer. Stones and gaps are drawn over it by the UI.
