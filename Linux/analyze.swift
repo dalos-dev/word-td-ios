@@ -44,7 +44,7 @@ func analyze() {
     for k in "BHWNSKTRDX" {
         let n = kindCount[k] ?? 0
         if n == 0 { continue }
-        print(String(format: "  %@ %@  %4.1f%% of stones, power %4.1f, dealt per stone %5.1f, lost %2.0f%%", String(k), (kinds[k]!.name as NSString).padding(toLength: 9, withPad: " ", startingAt: 0), 100 * Double(n) / Double(stonesPlaced), Double(kindPower[k] ?? 0) / Double(n), Double(kindDealt[k] ?? 0) / Double(n), 100 * Double(kindLost[k] ?? 0) / Double(n)))
+        print(String(format: "  %@ %@  %4.1f%% of stones, power %4.1f, dealt per stone %5.1f, lost %2.0f%%", String(k), (need(kinds[k], "no landmark kind \(k)").name as NSString).padding(toLength: 9, withPad: " ", startingAt: 0), 100 * Double(n) / Double(stonesPlaced), Double(kindPower[k] ?? 0) / Double(n), Double(kindDealt[k] ?? 0) / Double(n), 100 * Double(kindLost[k] ?? 0) / Double(n)))
     }
     // 2. one long word against two short ones, from the same seven letters
     var longBetter = 0, samples = 0, sumLong = 0.0, sumTwo = 0.0
@@ -53,9 +53,9 @@ func analyze() {
         let rack = g0.draw()
         guard let best = lex.spellable(rack).best, best.count >= 6 else { continue }
         // best pair of shorter words: greedy strongest word of 4 or fewer letters, then the strongest from what is left
-        func bestShort(_ r: [Character]) -> String? { var b: String? = nil; for w in lex.stoneWords where w.count <= 4 && lex.kind(w) != "N" { var pool = r; var ok = true; for ch in w { if let i = pool.firstIndex(of: ch) { pool.remove(at: i) } else { ok = false; break } }; if ok && (b == nil || wordPower(w) > wordPower(b!)) { b = w } }; return b }
+        func bestShort(_ r: [Character]) -> String? { var b: String? = nil; for w in lex.stoneWords where w.count <= 4 && lex.kind(w) != "N" { var pool = r; var ok = true; for ch in w { if let i = pool.firstIndex(of: ch) { pool.remove(at: i) } else { ok = false; break } }; if ok && (b.map({ wordPower(w) > wordPower($0) }) ?? true) { b = w } }; return b }
         guard let a = bestShort(rack) else { continue }
-        var rest = rack; for ch in a { rest.remove(at: rest.firstIndex(of: ch)!) }
+        var rest = rack; for ch in a { rest.remove(at: need(rest.firstIndex(of: ch), "\(a) is not spelled by its rack")) }
         let b = bestShort(rest)
         let pl = Double(wordPower(best)), pt = Double(wordPower(a) + (b.map { wordPower($0) } ?? 0))
         samples += 1; sumLong += pl; sumTwo += pt; if pl > pt { longBetter += 1 }
@@ -107,7 +107,7 @@ func analyze() {
     // 6b. does spelling two shorter words a day, side by side, hold up against one long word?
     func playTwo(_ w: String, _ two: Bool) -> Bool {
         let gm = Game(lex: lex, word: w)
-        func shortBest(_ r: [Character]) -> String? { var b: String? = nil; for cand in lex.stoneWords where cand.count <= 4 && lex.kind(cand) != "N" { var pool = r; var ok = true; for ch in cand { if let i = pool.firstIndex(of: ch) { pool.remove(at: i) } else { ok = false; break } }; if ok && (b == nil || wordPower(cand) > wordPower(b!)) { b = cand } }; return b }
+        func shortBest(_ r: [Character]) -> String? { var b: String? = nil; for cand in lex.stoneWords where cand.count <= 4 && lex.kind(cand) != "N" { var pool = r; var ok = true; for ch in cand { if let i = pool.firstIndex(of: ch) { pool.remove(at: i) } else { ok = false; break } }; if ok && (b.map({ wordPower(cand) > wordPower($0) }) ?? true) { b = cand } }; return b }
         while gm.phase == .day {
             var n = 0
             while n < 4 {
