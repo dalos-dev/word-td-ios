@@ -41,3 +41,4 @@ if let i = args.firstIndex(of: "art"), args.count > i + 1 {
 }
 if args.contains("equiv_strand") { equivStrand() }
 if args.contains("equiv_words") { equivWords() }
+if let i = args.firstIndex(of: "equiv_pictures") { equivPictures(Array(args[(i + 1)...])) }
