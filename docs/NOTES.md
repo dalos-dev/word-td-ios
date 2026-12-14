@@ -21,3 +21,14 @@ Read this before starting any package. Add to it when you learn something anothe
 
 ## Corrections
 - 2026-12-14: a scripted text replacement once deleted the body of the bot code because its start marker matched earlier in the file than expected. Always assert that a marker is unique before slicing by it, and build + run `tools/golden.sh check` after every edit.
+
+## Package B (lexicon and word search), 2026-12-14
+- Equivalence check: `SWIFT_DETERMINISTIC_HASHING=1 build/core_test equiv_words` (about 5 minutes; `quick` runs one rack in fifty). The old lexicon lives on as `RefLexicon` in Linux/equiv_words.swift. Keep the made-up word lists: a fault in the new parse (a word struck out by zeroing its sort key, which broke the binary search for the next one) showed in 33,916 entries of the made-up lists and in none of the shipped list.
+- Order of `entries` and `lexPowers` is kept by making the same inserts in the same order. Do not give `lexPowers` a reserved capacity: a dictionary that grows re-inserts its keys in bucket order at each growth, so one that never grows can lay colliding keys out differently (reasoned from how the growth works, not measured). Its 16 growths cost 15.0 million Ir of lexicon_init.
+- Trap, for hot loops in a class: fill local arrays and dictionaries and assign them to the stored properties at the end. Inserting straight into a stored property (or the global `lexPowers`) pays an access check per insert.
+- Trap: an array of tuples that hold a String is moved through generic copy and destroy calls. Sorting `(key, flags, word)` cost 35 million Ir; sorting `(key, tag)` with the words in a second array cost 9.7 million.
+- `[UInt64].sort()` cost 26.8 million Ir for 78,893 keys in hash order (340 Ir a key). Three counting passes of 15 bits cost 6.1 million.
+- Trap: a scan loop that also handles its hits compiled to 22 instructions a step (objdump; the cause, hit-path values kept alive across the loop, is inferred). A tight inner `while` that only skips, with the hit path after it, compiled to 13.
+- `probe_scan_words` (394,916 Ir a rack) is not a floor: `rackQuality` now costs 266,244 Ir a rack with the same number of tests (four words to a step). Only the count of tests is proved.
+- Correction to "instruction counts repeated exactly": for the cold case lexicon_init two runs of one binary gave 1,252,106,578 and 1,252,093,252 (0.001 % apart), and build/old gave 1,232,669,053 and 1,232,723,545. Warm cases repeated exactly.
+- Trap: a benchmark set-up that copied the whole word list once per word (`Array(w.utf8)` inside the loop) ran for more than ten minutes. Stop your own background task by its id, not by a process-name pattern: other threads run binaries with the same names.
