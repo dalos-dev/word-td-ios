@@ -36,7 +36,7 @@ for f, n in zip(fns, names):
 named.sort(); core = [x for x in named if x[0].startswith('Core/')]
 print('coverage-unreached-named-functions-Core %d' % len(core))
 print('coverage-unreached-named-functions-Linux %d' % (len(named) - len(core)))
-# regions that run only under the unit checks or the fuzz (whose output is a few summary lines)
+# regions that run only under the unit checks (whose output is three summary lines)
 hashed = {}
 for f in json.load(open(sys.argv[3]))['data'][0]['functions']:
     hashed[(f['filenames'][0], f['name'])] = set(tuple(r[:4]) for r in f['regions'] if r[7] == 0 and r[4] > 0)
@@ -49,15 +49,15 @@ for f, n in zip(fns, names):
     weak_total += len(only)
     if only: weak.append((len(only), len(ran), path, f['regions'][0][0], n.split(':', 1)[-1], sorted(set(r[0] for r in only))))
 t = tot['Core']
-print('coverage-regions-Core-fully-hashed %d of %d (%.2f%%) run under a command whose whole output is hashed (ui, trace, art, erasures)' % (t[1] - weak_total, t[0], 100.0 * (t[1] - weak_total) / t[0]))
-print('coverage-regions-Core-weakly-observed %d run only under the unit checks or the fuzz' % weak_total)
+print('coverage-regions-Core-fully-hashed %d of %d (%.2f%%) run under a command whose whole output is hashed (everything but the unit checks)' % (t[1] - weak_total, t[0], 100.0 * (t[1] - weak_total) / t[0]))
+print('coverage-regions-Core-weakly-observed %d run only under the unit checks' % weak_total)
 print('\n# Named functions in Core that the identity check never executes')
 for p, l, n in core: print('%s:%d  %s' % (p, l, n))
 print('\n# Functions in Core that run but have regions the identity check never executes (top 25 by missed regions)')
 part = sorted([x for x in partial if x[2].startswith('Core/')], key=lambda x: (-x[0], x[2], x[3]))
 for m, t, p, l, n, lines in (part if detail else part[:25]):
     print('%s:%d  %s  missed %d of %d regions%s' % (p, l, n, m, t, ('  lines ' + ','.join(map(str, lines))) if detail else ''))
-print('\n# Functions in Core with regions that run only under the unit checks or the fuzz (top 25, closures excluded from the list)')
+print('\n# Functions in Core with regions that run only under the unit checks (top 25, closures excluded from the list)')
 weak = sorted([w for w in weak if 'closure #' not in w[4]], key=lambda x: (-x[0], x[2], x[3]))
 for m, t_, p, l, n, lines in (weak if detail else weak[:25]):
     print('%s:%d  %s  %d of %d executed regions%s' % (p, l, n, m, t_, ('  lines ' + ','.join(map(str, lines))) if detail else ''))
