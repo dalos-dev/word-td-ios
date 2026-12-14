@@ -238,6 +238,31 @@ Found on the way, not fixed (Core is outside Q0): on island `salt` a night with 
 still running after 400,000 beats on a restored copy, and endless night 13 of `build/core_test tour /tmp/x salt` was
 still running after 6000 frames at 4x through the real App. Inferred: such a night never ends. Details in docs/NOTES.md.
 
+### After the interface polish (branch `ui-land`, measured 2026-12-14)
+
+Command: `tools/coverage.sh` (20 min 49 s; `IDENTICAL: 26 of 26 hashes match` under `-Onone`). Core grew from 5510 to
+6111 regions with the polish and the performance work.
+
+| Core | after Q0 (5510 regions) | ui-land, tours re-fitted (6111) | ui-land, tours extended (6111) |
+|---|---|---|---|
+| run under a hashed command | 5085 (92.29%) | 5598 (91.61%) | 5619 (91.95%) |
+| run only under the unit checks | 39 | 40 | 35 |
+| never run | 386 | 473 | 457 |
+| named functions never run | 8 | 14 | 12 |
+
+The count of hashed regions rose by 534; the share is 0.34 points lower. The five functions newly never run are not
+reachable by any input: `Stone.trait`, `Stone.fullTrait` and `wrap` have no callers left, `renderThumb` is called only
+by `Linux/bench.swift`, and `Lexicon.readLinesByCharacter` is the path for a word file that is not one byte per
+character, which the shipped file is (41 regions together, counted from `build/cov/export.json`; without them the share
+is 5619 of 6070, 92.57%). `Synergy.text` is now reached (4 of 24 regions: each tour forms one combo); `App.hitBoxes` is
+reached because the tours read it to tell whether a map tile lies under a key.
+
+Before recording, the lines that do not depend on layout matched the committed manifest: unit-tests, trace-oak,
+trace-salt, trace-feather, trace-cobweb, landmark-sheet, erasure-sheet, stress, analyze, ui-oak-stdout,
+ui-zephyr-stdout, ui-puffin-stdout (and the three ui counts). Eleven lines differ: ui-oak-files, ui-zephyr-files,
+ui-puffin-files (the same games draw different frames), fuzz-20000 and fuzz-frames (the same random touches land on
+different controls, so the run takes another course), and the six tour lines (new frames, and the script changed).
+
 ### Before Q0: method and result
 
 Method: `tools/coverage.sh` builds Core + Linux with `-profile-generate -profile-coverage-mapping`, runs the real
