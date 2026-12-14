@@ -27,8 +27,9 @@ final class Strand {
         return UnsafeMutableBufferPointer<T>.allocate(capacity: count)
     }
 
-    /// `ws` must be strictly ascending, as `Lexicon.stoneWords` is (Words.swift: the keys of a dictionary, `.sorted()`);
-    /// any other list stops the program here rather than being charted wrongly.
+    /// `ws` must be strictly ascending and plain ASCII, as `Lexicon.stoneWords` is (Words.swift: a to z only, the keys
+    /// of a dictionary, `.sorted()`); any other list stops the program here rather than being charted wrongly.
+    /// ASCII matters to `index(of:)`: only then is a word equal to nothing but itself, however the asked name is spelt.
     /// The order is used twice: ties between words of one score fall in list order, and `index(of:)` searches the list.
     /// Each step below does once what its result needs: one score per word, one distance and one bearing per pixel
     /// used, one store per table entry. Linux/equiv_strand.swift checks the result against the first, sort-based builder.
@@ -48,16 +49,17 @@ final class Strand {
         var lo = Int.max, hi = Int.min
         for i in 0..<n {
             let u8 = ws[i].utf8
-            var s = 0, a: UInt8 = 0
-            let fast: (Int, UInt8)? = u8.withContiguousStorageIfAvailable { bytes in
-                var s = 0
-                for u in bytes { s &+= value[Int(u)] }
-                return (s, bytes.first ?? 0)
+            var s = 0, a: UInt8 = 0, seen: UInt8 = 0                // seen: every byte of the word, or-ed together
+            let fast: (Int, UInt8, UInt8)? = u8.withContiguousStorageIfAvailable { bytes in
+                var s = 0, seen: UInt8 = 0
+                for u in bytes { s &+= value[Int(u)]; seen |= u }
+                return (s, bytes.first ?? 0, seen)
             }
-            if let f = fast { (s, a) = f } else {
-                for u in u8 { s &+= value[Int(u)] }
+            if let f = fast { (s, a, seen) = f } else {
+                for u in u8 { s &+= value[Int(u)]; seen |= u }
                 a = u8.first ?? 0
             }
+            precondition(seen < 128, "Strand: the word list must be plain ASCII")
             letter[i] = a >= 97 && a <= 122 ? a - 97 : 26
             score[i] = s
             if s < lo { lo = s }
@@ -212,7 +214,8 @@ final class Strand {
     }
 
     func tier(_ i: Int) -> Int { return Int(tiers[i]) }
-    /// Where `word` is in the list: a search of the strictly ascending list.
+    /// Where `word` is in the list: a search of the strictly ascending list. The list is ASCII, so the answer is the
+    /// one a dictionary keyed by the words gives for any `word`, accented or not (checked in Linux/equiv_strand.swift).
     func index(of word: String) -> Int? {
         var lo = 0, hi = words.count                              // the first place whose word comes after `word` is in lo...hi
         while lo < hi {

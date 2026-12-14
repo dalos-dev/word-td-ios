@@ -243,7 +243,15 @@ func equivStrand() {
     let old = RefStrand(words: real), new = Strand(lex: lex)
 
     // 1. every stored field, real lexicon
-    let probes = ["", "a", "zzzzzzzzzz", "Oak", "oak ", "o", "aa", "zyzzyvas", "é"] + real.prefix(2000).map { $0 + "q" } + real.suffix(2000).map { String($0.dropLast()) }
+    var probes = ["", "a", "zzzzzzzzzz", "Oak", "oak ", "o", "aa", "zyzzyvas", "é"] + real.prefix(2000).map { $0 + "q" } + real.suffix(2000).map { String($0.dropLast()) }
+    // names that are not ASCII, composed and decomposed: the list is ASCII (Strand.init stops otherwise), so the old
+    // dictionary finds none of them and the search must find none either. Expected: every one nil on both sides.
+    probes += ["e\u{301}", "\u{e9}", "oa\u{301}k", "o\u{e1}k", "oak\u{301}", "\u{301}oak", "oak\u{0}", "\u{0}", "o\u{308}", "\u{f6}", "\u{1F1E9}\u{1F1EA}", "n\u{303}u", "\u{f1}u", "zz\u{fffd}"]
+    for k in 0..<1500 {
+        let w = real[(k * 4999) % real.count], cut = w.index(w.startIndex, offsetBy: k % w.count)
+        probes.append(w + "\u{301}"); probes.append(String(w[..<cut]) + "\u{301}" + String(w[cut...])); probes.append(String(w[..<cut]) + "\u{e9}" + String(w[cut...]))
+        probes.append(w.replacingOccurrences(of: "e", with: "e\u{301}")); probes.append(w.replacingOccurrences(of: "e", with: "\u{e9}")); probes.append(w.uppercased())
+    }
     let f = equivFields(old, new, probes: probes)
     print("real lexicon fields: cases \(f.cases), different \(f.different)")
 
@@ -293,7 +301,7 @@ func equivStrand() {
     lists.append(("every 7th", real.enumerated().filter { $0.offset % 7 == 3 }.map { $0.element }))
     lists.append(("x to z only", real.filter { ($0.utf8.first ?? 0) >= 120 }))
     lists.append(("no vowel-initial", real.filter { !"aeiou".utf8.contains($0.utf8.first ?? 0) }))
-    lists.append(("with odd first letters", (Array(real.prefix(3000)) + ["", "1abc", "Apple", "Zed", "_x", "éclair", "ñu", "{", "~tilde"]).sorted()))
+    lists.append(("with odd first letters", (Array(real.prefix(3000)) + ["", "1abc", "Apple", "Zed", "_x", "{", "~tilde"]).sorted()))
     var big: [String] = []                                                                               // more words than the chart has pixels
     let abc = Array("abcdefghijklmnopqrstuvwxyz")
     for i in 0..<215_000 { big.append(String([abc[i / 17576 % 26], abc[i / 676 % 26], abc[i / 26 % 26], abc[i % 26]])) }
