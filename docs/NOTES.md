@@ -29,3 +29,12 @@ Read this before starting any package. Add to it when you learn something anothe
 - `Island` is not Equatable. `sameIsland` (UI.swift) compares its five stored properties by hand; if Island gains a property, add it there, or make Island Equatable in its own file and drop the function.
 - `thumbOfPicture` (UI.swift) repeats renderThumb's sampling because MapArt.swift could not be edited; whoever owns MapArt can let renderThumb take the painted picture and remove the copy. `check_thumbs` compares the two (THUMBS_N=200: 400 cases, 0 different).
 - A `tools/bench.sh` run of the launch cases can pass ten minutes when other threads compile; split the case list.
+
+## Interface polish, 2026-12-14
+- `docs/UI_REVIEW.md` has the interface's system (spacing, type, materials, keys, margins) and a review of every screen. New drawing goes through the helpers under "the system" in `Core/UI.swift`; `enum UI` holds the measures.
+- `build/core_test shots <dir> [inset]` (Linux/shots.swift) stages 42 states the scripted games never reach. `tools/ui_lint.py <dir>` measures each dump with the real fonts: text wider than its box, touch targets under 44 points, pure black, sizes and radii in use. A layout change is not done until both are clean at insets 0, 38 and 59.
+- The logbook, word chooser and Archipelago are no longer drawn at a reduced scale to clear the safe area; they lay themselves out between `L` and `R`. `tk` stays 1.
+- harness.swift picks an Archipelago word by tapping a fixed point that assumed the old 91% scale; it now lands on open sea, and the chart takes the nearest islet towards the lighthouse, so the scripted games still sail from the chart.
+- bench.swift (line 517) taps offer cards at coordinates worked out from the old logbook layout. They still land on the cards at inset 38 (checked by arithmetic, not by running the bench); tapping by the label `island ` would not depend on layout.
+- `build/core_test ui <dir> cobweb` stops at "FAIL: stone moved by drag" with the binary from before the interface work as well as after.
+- `Metrics` (UI.swift) holds advance widths measured from Resources/Fonts. If a font file changes, regenerate it (PIL `ImageFont.getlength` at size 1000 for ASCII 32 to 126).
