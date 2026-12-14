@@ -2260,7 +2260,9 @@ final class App {
         fact("Landmarks lost", rep.lost.isEmpty ? "None" : rep.lost.map { $0.uppercased() }.joined(separator: ", "), L, y0 + 63, 112, leftW)
         fact("Gathered", got.isEmpty ? "Nothing. Landmarks gather what lies inside their range." : got.joined(separator: " · "), L, y0 + 80, 112, leftW)
         let x = blockX
-        para("Landmarks are not repaired. Unused letters stay; the rack is refilled.", x, y0 + 6, blockW, size: UI.label, lh: 13, align: 1)
+        // what dawn does, centred in the room over the key, on the title's line
+        let dawnNote = "Landmarks are not repaired. Unused letters stay; the rack is refilled."
+        para(dawnNote, x, y0 + 4 + (40 - Double(min(2, lines(dawnNote, blockW, UI.label).count)) * 13) / 2, blockW, size: UI.label, lh: 13, align: 1, max: 2)
         button(g.endless ? "Send night \(g.night + 1)" : "Start day \(g.night + 1)", x, row2 - 4, blockW, UI.row2 + 4, style: 1, size: UI.title) { [unowned self] in
             g.nextDay(); self.inspect = nil; self.selected = nil; self.refreshDay()
         }
