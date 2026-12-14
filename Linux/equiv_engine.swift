@@ -1536,12 +1536,14 @@ extension Game: EqGame {}
 /// The state of an engine, written out as whole numbers. `marks` remembers where each part starts, to name a difference.
 private struct EqRec {
     var v: [Int] = []
+    /// The distance field: each tile that has a way and its steps, sorted by tile.
+    var field: [Int] = []
     /// The distance field once more, in dictionary order (filled only under deterministic hashing).
     var order: [Int] = []
     var marks: [(Int, String)] = []
     var events = [Int](repeating: 0, count: 7)
     var unknown = 0
-    mutating func clear() { v.removeAll(keepingCapacity: true); order.removeAll(keepingCapacity: true); marks.removeAll(keepingCapacity: true); for i in 0..<7 { events[i] = 0 } }
+    mutating func clear() { v.removeAll(keepingCapacity: true); field.removeAll(keepingCapacity: true); order.removeAll(keepingCapacity: true); marks.removeAll(keepingCapacity: true); for i in 0..<7 { events[i] = 0 } }
     mutating func mark(_ name: String) { marks.append((v.count, name)) }
     mutating func i(_ x: Int) { v.append(x) }
     mutating func b(_ x: Bool) { v.append(x ? 1 : 0) }
@@ -1609,6 +1611,16 @@ private func eqGap<G: EqGap>(_ g: G, _ o: inout EqRec) {
 
 private let eqDeterministic = ProcessInfo.processInfo.environment["SWIFT_DETERMINISTIC_HASHING"] == "1"
 
+/// The distance field as `field()` returns it, sorted by tile.
+/// Under SWIFT_DETERMINISTIC_HASHING=1 the order a dictionary gives its keys up in depends only on what was put in and in
+/// which order, so there the order is written down too. Otherwise every dictionary is seeded by its own address (two
+/// calls of the old `field` already disagree with each other), and there is no order to keep.
+private func eqField<E: EqGame>(_ g: E, _ o: inout EqRec) {
+    let f = g.field()
+    for k in f.keys.sorted(by: { ($0.c, $0.r) < ($1.c, $1.r) }) { o.field.append(k.c); o.field.append(k.r); o.field.append(f[k]!) }
+    if eqDeterministic { for (k, d) in f { o.order.append(k.c); o.order.append(k.r); o.order.append(d) } }
+}
+
 /// Compared after every action and every beat.
 private func eqCore<E: EqGame>(_ g: E, _ o: inout EqRec) {
     o.mark("scalars")
@@ -1632,27 +1644,20 @@ private func eqCore<E: EqGame>(_ g: E, _ o: inout EqRec) {
     let gaps = g.gaps
     o.i(gaps.count); for x in gaps { eqGap(x, &o) }
     o.mark("tiles")
-    // every tile, two beyond each edge as well: what stands there, whether it can be walked or built on, which landmark holds it
-    for r in -2..<(ROWS + 2) {
-        for c in -2..<(COLS + 2) {
+    // every tile of the map: what stands there, whether it can be walked or built on, which landmark holds it
+    for r in 0..<ROWS {
+        for c in 0..<COLS {
             o.ch(g.at(c, r))
             var idx = -1
             if let s = g.stone(c, r) { idx = -2; for (i, t) in stones.enumerated() where t === s { idx = i } }
             o.i((g.walk(c, r) ? 1 : 0) + (g.isOpen(c, r) ? 2 : 0) + 4 * (idx + 2))
         }
     }
-    o.mark("field")
-    let f = g.field()
-    o.ci(f)
-    // Under SWIFT_DETERMINISTIC_HASHING=1 the order a dictionary gives its keys up in depends only on what was put in
-    // and in which order, so there the order is compared too. Otherwise every dictionary is seeded by its own address
-    // (two calls of the old `field` already disagree with each other), and there is no order to keep.
-    if eqDeterministic { for (k, d) in f { o.order.append(k.c); o.order.append(k.r); o.order.append(d) } }
     o.mark("snapshot")
     o.canon(g.snapshot())
 }
 
-/// What the bot asks both engines after every day action (and every sixteenth beat).
+/// What the bot asks both engines after every day action (and every thirty-second beat).
 private struct EqProbe {
     var cells: [Cell] = []
     var word = ""
@@ -1660,6 +1665,9 @@ private struct EqProbe {
     var letter: Character = "a"
     var ghost: Cell? = nil
     var without: Cell? = nil
+    /// Whether this asking includes the routes (one lane's predicted route, and all of them with a ghost landmark).
+    var routes = false
+    var lane = 0
 }
 
 private func eqHeavy<E: EqGame>(_ g: E, _ p: EqProbe, _ o: inout EqRec) {
@@ -1673,10 +1681,16 @@ private func eqHeavy<E: EqGame>(_ g: E, _ p: EqProbe, _ o: inout EqRec) {
     o.i(isl.paths.count); for q in isl.paths { o.cells(q) }
     for r in 0..<ROWS { o.chars(isl.g[r]); for c in 0..<COLS { o.ch(isl.at(c, r)) } }
     o.ch(isl.at(-1, 0)); o.ch(isl.at(0, ROWS)); o.ch(isl.at(COLS, 3))
-    o.mark("routes")
-    for l in isl.lanes { o.cells(g.predictedRoute(l)) }
-    let rt = g.routes(ifStoneAt: p.ghost, without: p.without)
-    o.i(rt.count); for q in rt { o.cells(q) }
+    o.mark("beyond the map")
+    for r in -2..<(ROWS + 2) { for c in -2..<(COLS + 2) where c < 0 || r < 0 || c >= COLS || r >= ROWS {
+        o.ch(g.at(c, r)); o.i((g.walk(c, r) ? 1 : 0) + (g.isOpen(c, r) ? 2 : 0) + (g.stone(c, r) == nil ? 0 : 4))
+    } }
+    if p.routes {
+        o.mark("routes")
+        if !isl.lanes.isEmpty { o.cells(g.predictedRoute(isl.lanes[p.lane % isl.lanes.count])) }
+        let rt = g.routes(ifStoneAt: p.ghost, without: p.without)
+        o.i(rt.count); for q in rt { o.cells(q) }
+    }
     o.mark("per tile")
     for r in -1...ROWS { for c in -1...COLS {
         let cell = Cell(c, r)
@@ -1872,6 +1886,7 @@ private struct EqLists {
 
 private struct EqStats {
     var games = 0, gamesDifferent = 0, actions = 0, beats = 0, compares = 0, different = 0, numbers = 0
+    var fieldsAsked = 0
     var restores = 0, restoresRefused = 0, restoresAdopted = 0, nights = 0, endlessWaves = 0, won = 0, lost = 0, capped = 0, unknown = 0
     var maxNight = 0, maxTick = 0, maxStones = 0, maxGaps = 0
     var tiers = [Int](repeating: 0, count: 9)
@@ -1900,6 +1915,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
     let wavesWanted = 2 + bot.int(4)
     st.games += 1; st.tiers[tier] += 1
     var ra = EqRec(), rb = EqRec()
+    var fieldCells: [Int] = [], fieldRows: [[Character]] = [], fieldKept: [Int] = [], orderKept: [Int] = []
     var ok = true
     var tampered = false
 
@@ -1912,6 +1928,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
         p.letter = Character(UnicodeScalar(UInt8(97 + bot.int(26))))
         if bot.int(3) > 0 { p.ghost = p.cells[bot.int(p.cells.count)] }
         if bot.int(3) == 0, !a.stones.isEmpty { p.without = a.stones[bot.int(a.stones.count)].cell } else if bot.int(6) == 0 { p.without = p.cells[0] }
+        p.routes = bot.int(2) == 0; p.lane = bot.int(8)
         return p
     }
     /// Compares what was written for the two engines; on a difference the game is given up.
@@ -1921,9 +1938,14 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
         var h = st.digest
         for x in ra.v { h = (h ^ UInt64(truncatingIfNeeded: x)) &* 0x100000001b3 }
         st.digest = h
-        if ra.v == rb.v && ra.order == rb.order { return }
+        for x in ra.field { h = (h ^ UInt64(truncatingIfNeeded: x)) &* 0x100000001b3 }
+        st.digest = h
+        if ra.v == rb.v && ra.field == rb.field && ra.order == rb.order { return }
         ok = false; st.different += 1
-        if ra.v == rb.v { if st.notes.count < 12 && control == 0 { st.notes.append("game \(gi) (\(word)) after \(what): the distance field has the same entries in another dictionary order") }; return }
+        if ra.v == rb.v {
+            if st.notes.count < 12 && control == 0 { st.notes.append("game \(gi) (\(word)) night \(a.night) beat \(a.tick) after \(what): the distance field differs" + (ra.field == rb.field ? " only in dictionary order" : "")) }
+            return
+        }
         var k = 0
         while k < min(ra.v.count, rb.v.count) && ra.v[k] == rb.v[k] { k += 1 }
         if st.notes.count < 12 && control == 0 {
@@ -1939,6 +1961,18 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
         if control == 2 && !tampered, let g = b.gaps.first { tampered = true; g.hp += 1 }
         if heavy { let p = probe(); eqHeavy(a, p, &ra); eqHeavy(b, p, &rb) }
         eqCore(a, &ra); eqCore(b, &rb)
+        // The new engine's field is asked after every action and every beat. The old engine's is a function of where its
+        // landmarks stand and of its tiles alone (RefGame.field reads nothing else), and one call costs 850,000
+        // instructions; so it is asked again whenever either has changed since it was last asked, after every action
+        // by day, and on every sixteenth beat regardless; otherwise the answer it gave for the same landmarks and tiles stands.
+        eqField(b, &rb)
+        let cells = a.stones.map { $0.c * 64 + $0.r }, rows = a.island.g
+        var isBeat = false
+        if case .tick = action { isBeat = true }
+        if !isBeat || a.tick % 16 == 0 || cells != fieldCells || rows != fieldRows {
+            eqField(a, &ra)
+            fieldCells = cells; fieldRows = rows; fieldKept = ra.field; orderKept = ra.order; st.fieldsAsked += 1
+        } else { ra.field = fieldKept; ra.order = orderKept }
         if case .tick = action { st.beats += 1; for i in 0..<7 { st.events[i] += ra.events[i] } } else {
             st.actions += 1
             if accepted { st.done[action.name, default: 0] += 1 } else { st.refused[action.name, default: 0] += 1 }
@@ -1954,7 +1988,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
         ra.clear(); rb.clear()
         ra.mark("restore"); rb.mark("restore")
         ra.b(na != nil); rb.b(nb != nil)
-        if let x = na { let p = probe(); eqHeavy(x, p, &ra); eqCore(x, &ra); if let y = nb { eqHeavy(y, p, &rb); eqCore(y, &rb) } } else { st.restoresRefused += 1 }
+        if let x = na { let p = probe(); eqHeavy(x, p, &ra); eqCore(x, &ra); eqField(x, &ra); if let y = nb { eqHeavy(y, p, &rb); eqCore(y, &rb); eqField(y, &rb) } } else { st.restoresRefused += 1 }
         compare("restore (damage \(damage)\(json ? ", through JSON" : ""))")
         if ok && adopt, let x = na, let y = nb {
             // what a restore does not carry (talents, mastered words) is given to both again, as the app does for talents
@@ -2075,7 +2109,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
             while ok && a.phase == .night {
                 beat += 1
                 if beat > 3000 { cappedHere = true; break play }
-                step(.tick, heavy: beat % 16 == 0)
+                step(.tick, heavy: beat % 32 == 0)
                 st.maxTick = max(st.maxTick, a.tick); st.maxStones = max(st.maxStones, a.stones.count); st.maxGaps = max(st.maxGaps, a.gaps.count)
                 if !ok || a.phase != .night { break }
                 if beat == restoreAt { restore(json: bot.int(2) == 0, damage: bot.int(3) == 0 ? 1 : 0, adopt: bot.int(3) == 0) }
@@ -2182,6 +2216,7 @@ func equivEngine() {
     print("actions refused:", st.refused.keys.sorted().map { "\($0) \(st.refused[$0]!)" }.joined(separator: ", "))
     print("restores \(st.restores) (refused \(st.restoresRefused), played on from \(st.restoresAdopted))")
     print("events: shots \(st.events[0]), landmark struck \(st.events[1]), landmark lost \(st.events[2]), erasure gone \(st.events[3]), tile unmade \(st.events[4]), harvests \(st.events[5]), boss gone \(st.events[6])")
+    print("the old engine's distance field was worked out \(st.fieldsAsked) times (the new engine's after every action and beat)")
     print("snapshot values of a type the check cannot write out: \(st.unknown)")
     print("equiv_engine: games \(st.games), actions \(st.actions), beats \(st.beats), comparisons \(st.compares) (\(st.numbers) numbers), different \(st.different), games with a difference \(st.gamesDifferent)")
     print("old engine's whole history, as one digest (the same under every hash seed if no result depends on dictionary or set order): \(String(st.digest, radix: 16))")
