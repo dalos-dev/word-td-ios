@@ -73,10 +73,15 @@ func chamferPasses(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ h: Int, spans: 
         p[0] = v; x = 1
     }
     let xe = min(x1, w - 1)
-    while x < xe {
-        var v = min(p[x], p[x - 1] + o)
-        v = min(v, u[x] + o); v = min(v, u[x - 1] + g); v = min(v, u[x + 1] + g)
-        p[x] = v; x += 1
+    if x < xe {
+        // the value just stored and the three values above move along with x, so each step loads two values
+        var left = p[x &- 1], ul = u[x &- 1], uc = u[x]
+        while x < xe {
+            let ur = u[x &+ 1]
+            var v = min(p[x], left + o)
+            v = min(v, uc + o); v = min(v, ul + g); v = min(v, ur + g)
+            p[x] = v; left = v; ul = uc; uc = ur; x &+= 1
+        }
     }
     if x < x1 {                 // the last column: nothing above and to the right
         var v = min(p[x], p[x - 1] + o)
@@ -101,10 +106,14 @@ func chamferPasses(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ h: Int, spans: 
         p[x] = v; x -= 1
     }
     let xs = max(x0, 1)
-    while x >= xs {
-        var v = min(p[x], p[x + 1] + o)
-        v = min(v, b[x] + o); v = min(v, b[x + 1] + g); v = min(v, b[x - 1] + g)
-        p[x] = v; x -= 1
+    if x >= xs {
+        var right = p[x &+ 1], br = b[x &+ 1], bc = b[x]
+        while x >= xs {
+            let bl = b[x &- 1]
+            var v = min(p[x], right + o)
+            v = min(v, bc + o); v = min(v, br + g); v = min(v, bl + g)
+            p[x] = v; right = v; br = bc; bc = bl; x &-= 1
+        }
     }
     if x >= x0 {                // the first column: nothing below and to the left
         var v = min(p[0], p[1] + o)
@@ -150,11 +159,11 @@ struct NoiseRows {
         if xa >= xb { return }
         let g0 = xa / scale, g1 = (xb - 1) / scale
         for gx in g0...(g1 + 1) { lattice[gx] = hash2(gx, g, seed) }
-        var x = xa, gx = g0, r = xa % scale
-        while x < xb {
-            row[x] = lattice[gx] * omu[r] + lattice[gx + 1] * u[r]
-            x += 1; r += 1
-            if r == scale { r = 0; gx += 1 }
+        var x = xa, r = xa % scale
+        for gx in g0...g1 {
+            let a = lattice[gx], b = lattice[gx + 1], end = min(xb, (gx + 1) * scale)
+            while x < end { row[x] = a * omu[r] + b * u[r]; x &+= 1; r &+= 1 }
+            r = 0
         }
     }
     /// Move to the picture row whose smoothNoise y is `y`.
@@ -195,6 +204,37 @@ struct TileCodes {
     }
     /// The code of isl.at(c, r): sea outside the island.
     func at(_ c: Int, _ r: Int) -> UInt8 { return c < 0 || r < 0 || c >= COLS || r >= ROWS ? TileCode.sea : grid[r * COLS + c] }
+}
+
+/// For every tile row, the spans of picture columns (x0, x1) whose tile satisfies `wanted`, left to right, touching spans joined.
+/// The margins beside the tiles count as sea, as in `TileCodes.rows`.
+func tileSpans(_ tiles: TileCodes, _ wanted: (UInt8) -> Bool) -> [[(Int, Int)]] {
+    var spans = [[(Int, Int)]](repeating: [], count: ROWS)
+    let seaWanted = wanted(TileCode.sea)
+    for r in 0..<ROWS {
+        var open = seaWanted && MAP_X0 > 0 ? 0 : -1          // where the span being built starts, -1 for none
+        for c in 0..<COLS {
+            let x = MAP_X0 + c * TILE
+            if wanted(tiles.grid[r * COLS + c]) { if open < 0 { open = x } } else if open >= 0 { spans[r].append((open, x)); open = -1 }
+        }
+        let xEnd = MAP_X0 + COLS * TILE
+        if seaWanted && xEnd < MAP_W { spans[r].append((open < 0 ? xEnd : open, MAP_W)) } else if open >= 0 { spans[r].append((open, xEnd)) }
+    }
+    return spans
+}
+
+/// Starting values of a distance field for passes over `spans`: 0 where `inside(code, x, tileRow)`, 9999 elsewhere, set on the
+/// spans and one pixel round them, which is as far as the passes read.
+func startDistances(_ d: UnsafeMutablePointer<Float>, _ tiles: TileCodes, _ spans: [[(Int, Int)]], _ inside: (UInt8, Int, Int) -> Bool) {
+    let W = MAP_W, H = MAP_H, T = TILE
+    tiles.rows.withUnsafeBufferPointer { codes in
+        for y in 0..<H {
+            let r = y / T, row = codes.baseAddress! + r * W
+            for rr in max(0, (y - 1) / T)...min(ROWS - 1, (y + 1) / T) { for s in spans[rr] {
+                for x in max(0, s.0 - 1)..<min(W, s.1 + 1) { d[y * W + x] = inside(row[x], x, r) ? 0 : 9999 }
+            } }
+        }
+    }
 }
 
 /// A colour as the four bytes of a pixel, read as one little-endian number: red lowest, then green, blue, and alpha 255.
@@ -245,13 +285,15 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
             }
         }
     }
-    // a field with no inside pixel stays 9999 everywhere (9999 + 1 is never the lesser), so its passes are left out
-    if anySea { chamferPasses(dSea, W, H, x0: 0, x1: W, y0: 0, y1: H) }
-    if anyLand { chamferPasses(dLand, W, H, x0: 0, x1: W, y0: 0, y1: H) }
+    // A field with no inside pixel stays 9999 everywhere (9999 + 1 is never the lesser), so its passes are left out.
+    // An inside pixel starts at 0 and stays 0, so the passes visit only the other pixels: the distance to the sea is worked
+    // out on the tiles that are not sea, the distance to the land on the sea and river tiles (chamferPasses, last line).
+    if anySea { chamferPasses(dSea, W, H, spans: tileSpans(tiles) { $0 != TileCode.sea }, rowHeight: T) }
+    if anyLand { chamferPasses(dLand, W, H, spans: tileSpans(tiles) { $0 == TileCode.sea || $0 == TileCode.water || $0 == TileCode.bridge }, rowHeight: T) }
     // The river's distance is only ever asked "is it below 1.6 + a noise value" (below 2.7) and "is it below 4.5": passes over the
     // box of pixels within 4 steps of the river answer both as the whole field does (chamferPasses, (2) and (3), K = 4).
-    let riverReach = 4
-    if rx0 < rx1 { chamferPasses(dRiver, W, H, x0: max(0, rx0 - riverReach), x1: min(W, rx1 + riverReach), y0: max(0, ry0 - riverReach), y1: min(H, ry1 + riverReach)) }
+    let riverReach = 4, anyRiver = rx0 < rx1, X0 = MAP_X0
+    if anyRiver { chamferPasses(dRiver, W, H, x0: max(0, rx0 - riverReach), x1: min(W, rx1 + riverReach), y0: max(0, ry0 - riverReach), y1: min(H, ry1 + riverReach)) }
 
     let deep = pixelWord(RGB(0x3d626d)), mid = pixelWord(RGB(0x4c747b)), shallow = pixelWord(RGB(0x66918f)), pale = pixelWord(RGB(0x86ada3)), foam = pixelWord(RGB(0xe9e4d0))
     let wet = pixelWord(RGB(0xa3976f)), sand = pixelWord(RGB(0xcbb988)), sandL = pixelWord(RGB(0xd9c998)), sandD = pixelWord(RGB(0xb9a777))
@@ -274,8 +316,9 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
         cv.px.withUnsafeMutableBytes { raw in
             let pix = raw.baseAddress!
             for y in 0..<H {
-                n11.setRow(y); n5.setRow(y); n7.setRow(y); n17.setRow(y); n6.setRow(y); n31.setRow(y); n13.setRow(y); n9.setRow(y); n4.setRow(y)
-                nRiver.setRow(y * 3); n23.setRow(y)
+                n11.setRow(y); n5.setRow(y); n17.setRow(y); n6.setRow(y); n31.setRow(y); n13.setRow(y); n9.setRow(y); n4.setRow(y); n23.setRow(y)
+                // without a river tile the river's distance is 9999 everywhere and no pixel is river: its two noises are never read
+                if anyRiver { n7.setRow(y); nRiver.setRow(y * 3) }
                 let code = codes.baseAddress! + (y / T) * W
                 let ly = y % T, brow = bayer + (y & 3) * 4
                 var i = y * W
@@ -291,7 +334,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
                     } else {
                         let wear = Float(1.5 + 3.0 * n11.value(x) + 1.0 * n5.value(x))
                         if dSea[i] < wear { k = 1; depth[i] = wear - dSea[i] }
-                        else if dRiver[i] < 1.6 + Float(n7.value(x)) { k = 2; depth[i] = 1 }
+                        else if anyRiver && dRiver[i] < 1.6 + Float(n7.value(x)) { k = 2; depth[i] = 1 }
                     }
                     kind[i] = k
                     let b = brow[x & 3]
@@ -328,8 +371,8 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
                                     storePixel(pix, i - W, tuftTip)
                                 }
                             }
-                            if !pink && x >= MAP_X0 {
-                                let lx = (x - MAP_X0) % T
+                            if !pink && x >= X0 {
+                                let lx = (x - X0) % T
                                 if lx == 0 || ly == 0 { col = (lx < 3 && ly == 0) || (ly < 3 && lx == 0) ? cornerWord[g] : lineWord[g] }
                             }
                         }
@@ -380,33 +423,29 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 /// `cv` must be MAP_W x MAP_H.
 @discardableResult func paintMasses(_ cv: Canvas, _ isl: Island) -> [Bool] { return paintMasses(cv, TileCodes(isl)) }
 
-/// Both masses are painted only inside the box round their tiles. A pixel's depth in its patch is its distance to the nearest
-/// pixel outside the patch: outside the box every pixel is outside the patch (distance 0, nothing painted, not rock), and
-/// passes over the box give the distances inside it exactly (chamferPasses: every pixel outside the box starts at 0).
+/// Both masses are painted only on their own tiles. A pixel's depth in its patch is its distance to the nearest pixel outside
+/// the patch: a pixel on another tile is outside the patch (distance 0, nothing painted, not rock), and passes over the patch's
+/// tiles alone give the distances there exactly (chamferPasses: every pixel that is not visited starts at 0).
 @discardableResult func paintMasses(_ cv: Canvas, _ tiles: TileCodes) -> [Bool] {
     let W = MAP_W, H = MAP_H, T = TILE, N = W * H
     precondition(cv.w == W && cv.h == H && cv.px.count == N * 4, "paintMasses paints a MAP_W x MAP_H picture")
-    /// The pixel box round the tiles of one kind, or nil when there are none.
-    func box(_ code: UInt8) -> (x0: Int, x1: Int, y0: Int, y1: Int)? {
-        var c0 = COLS, c1 = -1, r0 = ROWS, r1 = -1
-        for r in 0..<ROWS { for c in 0..<COLS where tiles.grid[r * COLS + c] == code { c0 = min(c0, c); c1 = max(c1, c); r0 = min(r0, r); r1 = max(r1, r) } }
-        return c1 < 0 ? nil : (MAP_X0 + c0 * T, MAP_X0 + (c1 + 1) * T, r0 * T, (r1 + 1) * T)
+    /// The spans of the tiles of one kind and the pixel box round them, or nil when there are none.
+    func patch(_ code: UInt8) -> (spans: [[(Int, Int)]], x0: Int, x1: Int, y0: Int, y1: Int)? {
+        let spans = tileSpans(tiles) { $0 == code }
+        var x0 = W, x1 = 0, y0 = H, y1 = 0
+        for r in 0..<ROWS { for s in spans[r] { x0 = min(x0, s.0); x1 = max(x1, s.1); y0 = min(y0, r * T); y1 = max(y1, (r + 1) * T) } }
+        return x0 < x1 ? (spans, x0, x1, y0, y1) : nil
     }
-    /// The distance from every pixel of the box to the nearest pixel not on a `code` tile; valid inside the box and one pixel round it.
-    func depthInPatch(_ code: UInt8, _ b: (x0: Int, x1: Int, y0: Int, y1: Int), _ d: UnsafeMutablePointer<Float>) {
-        tiles.rows.withUnsafeBufferPointer { codes in
-            for y in max(0, b.y0 - 1)..<min(H, b.y1 + 1) {
-                let row = codes.baseAddress! + (y / T) * W
-                for x in max(0, b.x0 - 1)..<min(W, b.x1 + 1) { d[y * W + x] = row[x] == code ? 9999 : 0 }
-            }
-        }
-        chamferPasses(d, W, H, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1)
+    /// The distance from every pixel on the spans to the nearest pixel not on a `code` tile.
+    func depthInPatch(_ code: UInt8, _ spans: [[(Int, Int)]], _ d: UnsafeMutablePointer<Float>) {
+        startDistances(d, tiles, spans) { c, _, _ in c != code }
+        chamferPasses(d, W, H, spans: spans, rowHeight: T)
     }
     let d = UnsafeMutablePointer<Float>.allocate(capacity: N)
     defer { d.deallocate() }
 
-    if let b = box(TileCode.tar) {
-        depthInPatch(TileCode.tar, b, d)
+    if let b = patch(TileCode.tar) {
+        depthInPatch(TileCode.tar, b.spans, d)
         let ink = pixelWord(RGB(0x171b27)), rim = pixelWord(RGB(0x262d3f)), sheen = pixelWord(RGB(0x3a4763)), glint = pixelWord(RGB(0x5d6f8f)), stain = pixelWord(RGB(0x4f5a45))
         // the oily bands read the noise up to 3 pixels to the right of the pixel
         let bandW = b.x1 + 4
@@ -414,9 +453,9 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
         defer { n9.free(); n13.free(); n10.free() }
         cv.px.withUnsafeMutableBytes { raw in
             let pix = raw.baseAddress!
-            for y in b.y0..<b.y1 {
+            for y in b.y0..<b.y1 where !b.spans[y / T].isEmpty {
                 n9.setRow(y); n13.setRow(y); n10.setRow(y * 2)
-                for x in b.x0..<b.x1 {
+                for s in b.spans[y / T] { for x in s.0..<s.1 {
                     let i = y * W + x, dd = Double(d[i])
                     if dd <= 0 { continue }
                     let wear = 2.0 + 3.0 * n9.value(x)
@@ -429,13 +468,13 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
                     if inn > 3 && band > 0.7 { c = sheen }
                     if inn > 4 && band > 0.83 && hash2(x / 3, y, 74) > 0.55 { c = glint }
                     storePixel(pix, i, c)
-                }
+                } }
             }
         }
     }
     var rockMask = [Bool](repeating: false, count: N)
-    guard let b = box(TileCode.rock) else { return rockMask }
-    depthInPatch(TileCode.rock, b, d)
+    guard let b = patch(TileCode.rock) else { return rockMask }
+    depthInPatch(TileCode.rock, b.spans, d)
     let hi = pixelWord(RGB(0xa9b3b1)), lt = pixelWord(RGB(0x8793a0)), md = pixelWord(RGB(0x6a7888)), dk = pixelWord(RGB(0x4b596c)), dd = pixelWord(RGB(0x333f52)), out = pixelWord(RGB(0x1f2937))
     let faceH = 8
     // The top is broken into plates, one seed in every 14 x 12 cell: a pixel belongs to the nearest seed of the nine cells round
@@ -444,18 +483,20 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
     let cx0 = b.x0 / 14 - 1, cxn = b.x1 / 14 + 1 - cx0 + 1, cy0 = b.y0 / 12 - 1, cyn = b.y1 / 12 + 1 - cy0 + 1
     let seedX = UnsafeMutablePointer<Double>.allocate(capacity: cxn * cyn), seedY = UnsafeMutablePointer<Double>.allocate(capacity: cxn * cyn)
     let bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1
-    let plates = UnsafeMutablePointer<Int>.allocate(capacity: bw * bh)       // Int.min: not worked out yet
-    let below = UnsafeMutablePointer<Int>.allocate(capacity: W)              // per column: rock pixels in a row just below
-    defer { seedX.deallocate(); seedY.deallocate(); plates.deallocate(); below.deallocate() }
+    let plates = UnsafeMutablePointer<Int32>.allocate(capacity: bw * bh)     // Int32.min: not worked out yet
+    // per column: the row of the lowest-numbered rock pixel met so far (rows are met bottom first) and how many rock pixels
+    // lie in an unbroken run from it downward
+    let runTop = UnsafeMutablePointer<Int>.allocate(capacity: W), runLength = UnsafeMutablePointer<Int>.allocate(capacity: W)
+    defer { seedX.deallocate(); seedY.deallocate(); plates.deallocate(); runTop.deallocate(); runLength.deallocate() }
     for cy in 0..<cyn { for cx in 0..<cxn {
         let gx = cx0 + cx, gy = cy0 + cy
         seedX[cy * cxn + cx] = Double(gx * 14) + hash2(gx, gy, 85) * 14; seedY[cy * cxn + cx] = Double(gy * 12) + hash2(gx, gy, 86) * 12
     } }
-    plates.initialize(repeating: Int.min, count: bw * bh)
-    below.initialize(repeating: 0, count: W)
+    plates.initialize(repeating: Int32.min, count: bw * bh)
+    runTop.initialize(repeating: -2, count: W)
     func plate(_ px: Int, _ py: Int) -> Int {
         let slot = (py - b.y0) * bw + (px - b.x0)
-        if plates[slot] != Int.min { return plates[slot] }
+        if plates[slot] != Int32.min { return Int(plates[slot]) }
         var best = 1e9, id = 0
         let gx = px / 14, gy = py / 12
         for da in -1...1 { for db in -1...1 {
@@ -464,26 +505,27 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
             let dq = (sx - Double(px)) * (sx - Double(px)) + (sy - Double(py)) * (sy - Double(py))
             if dq < best { best = dq; id = (gx + da) * 131 + (gy + db) * 17 }
         } }
-        plates[slot] = id
+        plates[slot] = Int32(id)
         return id
     }
     var n8 = NoiseRows(8, 81, b.x0, b.x1)
     defer { n8.free() }
     rockMask.withUnsafeMutableBufferPointer { rock in
-        for y in b.y0..<b.y1 {
+        for y in b.y0..<b.y1 where !b.spans[y / T].isEmpty {
             n8.setRow(y)
-            for x in b.x0..<b.x1 where d[y * W + x] > Float(1.0 + 3.2 * n8.value(x)) { rock[y * W + x] = true }
+            for s in b.spans[y / T] { for x in s.0..<s.1 where d[y * W + x] > Float(1.0 + 3.2 * n8.value(x)) { rock[y * W + x] = true } }
         }
         cv.px.withUnsafeMutableBytes { raw in
             let pix = raw.baseAddress!
             // bottom row first, so that each column knows how much rock lies just below (a pixel's colour depends on the mask
             // and on where it is, not on the order the pixels are painted in)
             for y in stride(from: b.y1 - 1, through: b.y0, by: -1) {
-                for x in b.x0..<b.x1 {
+                for s in b.spans[y / T] { for x in s.0..<s.1 {
                     let i = y * W + x
-                    if !rock[i] { below[x] = 0; continue }
-                    let under = below[x]
-                    below[x] = under + 1
+                    if !rock[i] { continue }
+                    // rock pixels in an unbroken run just below this one
+                    let under = runTop[x] == y + 1 ? runLength[x] : 0
+                    runTop[x] = y; runLength[x] = under + 1
                     let edge = (x > 0 && !rock[i - 1]) || (x < W - 1 && !rock[i + 1]) || (y > 0 && !rock[i - W]) || (y < H - 1 && !rock[i + W])
                     var c: UInt32
                     if edge { c = out }
@@ -503,7 +545,7 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
                         if under == faceH && y + faceH + 1 < H { c = hi }
                     }
                     storePixel(pix, i, c)
-                }
+                } }
             }
         }
     }
@@ -542,36 +584,35 @@ func lightIsland(_ cv: Canvas, _ tiles: TileCodes, kind: [UInt8], rock: [Bool]) 
         }
     } }
     dark.initialize(repeating: false, count: N)
-    for y in 0..<H { for x in 0..<W {
-        let i = y * W + x, tall = Int(hgt[i])
-        if tall < 11 { continue }
+    for i in 0..<N where hgt[i] >= 11 {
+        let y = i / W, x = i - y * W, tall = Int(hgt[i])
         for k in 1...11 {
             let px = x + k, py = y + (k + 1) / 2
             if px >= W || py >= H { break }
             let h = Int(hgt[py * W + px])
             if h < 11 && tall - h >= k { dark[py * W + px] = true }
         }
-    } }
+    }
     for v in 0..<256 {
         shadow[v] = UInt8(Double(v) * SHADOW_K.0); shadow[256 + v] = UInt8(Double(v) * SHADOW_K.1); shadow[512 + v] = UInt8(Double(v) * SHADOW_K.2)
     }
     for x in 0..<W { xw[x] = Double(x) / Double(W) }
     cv.px.withUnsafeMutableBufferPointer { px in
-        var i = 0
+        var p = px.baseAddress!, i = 0
         for y in 0..<H {
             let yh = Double(y) / Double(H)
             for x in 0..<W {
-                var r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2]
+                var r = p[0], g = p[1], b = p[2]
                 var inShadow = dark[i]
                 if !inShadow && hgt[i] == 0 {
                     // water: land one, two or three steps toward the light is high enough
-                    inShadow = (x >= 1 && y >= 1 && hgt[i - W - 1] != 0) || (x >= 2 && y >= 1 && hgt[i - W - 2] != 0) || (x >= 3 && y >= 2 && hgt[i - 2 * W - 3] != 0)
+                    inShadow = (x >= 1 && y >= 1 && hgt[i &- W &- 1] != 0) || (x >= 2 && y >= 1 && hgt[i &- W &- 2] != 0) || (x >= 3 && y >= 2 && hgt[i &- 2 &* W &- 3] != 0)
                 }
                 if inShadow { r = shadow[Int(r)]; g = shadow[256 + Int(g)]; b = shadow[512 + Int(b)] }
                 // warm toward the light, cool away from it
                 let u = (xw[x] + yh) / 2
-                px[i * 4] = UInt8(Double(r) * min(1.0, 1.06 - 0.16 * u)); px[i * 4 + 1] = UInt8(Double(g) * min(1.0, 1.05 - 0.13 * u)); px[i * 4 + 2] = UInt8(Double(b) * min(1.0, 1.0 - 0.04 * u))
-                i += 1
+                p[0] = UInt8(Double(r) * min(1.0, 1.06 - 0.16 * u)); p[1] = UInt8(Double(g) * min(1.0, 1.05 - 0.13 * u)); p[2] = UInt8(Double(b) * min(1.0, 1.0 - 0.04 * u))
+                p += 4; i &+= 1
             }
         }
     }

@@ -144,17 +144,8 @@ private func thinIntoBlank(_ cv: Canvas, _ tiles: TileCodes, _ paperC: RGB, _ pa
     if !any { return }
     let d = UnsafeMutablePointer<Float>.allocate(capacity: W * H)
     defer { d.deallocate() }
-    // starting values, on the spans and one pixel round them (the passes read that far): 0 on the blank, 9999 elsewhere.
-    // The blank is the X tiles, and the margin left of an X tile in the first column.
-    tiles.rows.withUnsafeBufferPointer { codes in
-        for y in 0..<H {
-            let row = codes.baseAddress! + (y / T) * W
-            let marginBlank = tiles.grid[(y / T) * COLS] == TileCode.blank
-            for rr in max(0, (y - 1) / T)...min(ROWS - 1, (y + 1) / T) { for s in spans[rr] {
-                for x in max(0, s.0 - 1)..<min(W, s.1 + 1) { d[y * W + x] = row[x] == TileCode.blank || (x < MAP_X0 && marginBlank) ? 0 : 9999 }
-            } }
-        }
-    }
+    // the blank is the X tiles, and the margin left of an X tile in the first column
+    startDistances(d, tiles, spans) { code, x, r in code == TileCode.blank || (x < MAP_X0 && tiles.grid[r * COLS] == TileCode.blank) }
     chamferPasses(d, W, H, spans: spans, rowHeight: T)
     let b8: [Int] = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
     let reach = 46.0
