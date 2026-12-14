@@ -39,3 +39,4 @@ if let i = args.firstIndex(of: "art"), args.count > i + 1 {
     FileManager.default.createFile(atPath: args[i + 1], contents: Data(sheet.px))
     print("sheet", sheet.w, sheet.h)
 }
+if args.contains("equiv_words") { equivWords() }
