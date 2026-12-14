@@ -450,16 +450,16 @@ final class App {
         return out
     }
     /// A paragraph, wrapped to `w`. Returns the y under its last line.
-    @discardableResult private func para(_ s: String, _ x: Double, _ y: Double, _ w: Double, size: Double = UI.small, lh: Double = 0, weight: Int = 500, color: UInt32 = Ink.mute, align: Int = 0, max: Int = 99) -> Double {
+    @discardableResult private func para(_ s: String, _ x: Double, _ y: Double, _ w: Double, size: Double = UI.small, lh: Double = 0, color: UInt32 = Ink.mute, align: Int = 0, max: Int = 99) -> Double {
         let lh = lh > 0 ? lh : (size * 1.36).rounded()
-        var ls = lines(s, w, size, bold: weight >= 700)
-        if ls.count > max { ls = Array(ls.prefix(max)); ls[max - 1] = fit(ls[max - 1] + " …", w, size, bold: weight >= 700) }
-        for (i, l) in ls.enumerated() { text(l, x, y + Double(i) * lh, w, lh, size: size, weight: weight, color: color, align: align) }
+        var ls = lines(s, w, size)
+        if ls.count > max { ls = Array(ls.prefix(max)); ls[max - 1] = fit(ls[max - 1] + " …", w, size) }
+        for (i, l) in ls.enumerated() { text(l, x, y + Double(i) * lh, w, lh, size: size, color: color, align: align) }
         return y + Double(ls.count) * lh
     }
     /// A small heading in capitals over a group.
-    private func caps(_ s: String, _ x: Double, _ y: Double, _ w: Double, align: Int = 0, color: UInt32 = Ink.mute) {
-        text(s.uppercased(), x, y, w, 12, size: UI.label, weight: 800, color: color, align: align)
+    private func caps(_ s: String, _ x: Double, _ y: Double, _ w: Double, color: UInt32 = Ink.mute) {
+        text(s.uppercased(), x, y, w, 12, size: UI.label, weight: 800, color: color)
     }
     /// The one shadow: cool slate, thrown down and to the right by the light from the north-west.
     private func shadow(_ x: Double, _ y: Double, _ w: Double, _ h: Double, r: Double = UI.radius, _ alpha: Double = 0.34) {
@@ -1309,7 +1309,7 @@ final class App {
     }
 
     /// The area a stone covers: a disc, with the walkable tiles inside it lit so it reads against the grid.
-    private func rangeDisc(_ c: Int, _ r: Int, _ reach: Double, bad: Bool = false, gather: Bool = false) {
+    private func rangeDisc(_ c: Int, _ r: Int, _ reach: Double, gather: Bool = false) {
         guard reach > 0, let g = game else { return }
         let T = Double(TILE)
         let (x, y) = tileXY(c, r)
@@ -1328,7 +1328,7 @@ final class App {
             }
         }
         rect(x + T / 2 - rad, y + T / 2 - rad, rad * 2, rad * 2, 0xfff6dc, 0.07, r: rad)
-        stroke(x + T / 2 - rad, y + T / 2 - rad, rad * 2, rad * 2, bad ? Ink.red : Ink.amber, 0.9, r: rad, lw: 1.5)
+        stroke(x + T / 2 - rad, y + T / 2 - rad, rad * 2, rad * 2, Ink.amber, 0.9, r: rad, lw: 1.5)
     }
     /// A name or a word pinned to something on the map. Names are paper tags; what is said under a moving finger
     /// (a refusal, a bonus) is a dark chip so its colour reads. Returns nil, drawing nothing, if it would cover `avoid`.
