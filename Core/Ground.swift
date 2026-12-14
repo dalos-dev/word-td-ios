@@ -19,131 +19,349 @@ private let bayer4: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 1
 
 /// Distance in pixels from every pixel to the nearest pixel where `inside` is true (two-pass chamfer).
 func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
-    var d = [Float](repeating: 9999, count: w * h)
-    for i in 0..<(w * h) where inside[i] { d[i] = 0 }
-    let o: Float = 1, g: Float = 1.4142
-    for y in 0..<h { for x in 0..<w {
-        let i = y * w + x; var v = d[i]
-        if x > 0 { v = min(v, d[i - 1] + o) }
-        if y > 0 { v = min(v, d[i - w] + o); if x > 0 { v = min(v, d[i - w - 1] + g) }; if x < w - 1 { v = min(v, d[i - w + 1] + g) } }
-        d[i] = v
-    } }
-    for y in stride(from: h - 1, through: 0, by: -1) { for x in stride(from: w - 1, through: 0, by: -1) {
-        let i = y * w + x; var v = d[i]
-        if x < w - 1 { v = min(v, d[i + 1] + o) }
-        if y < h - 1 { v = min(v, d[i + w] + o); if x < w - 1 { v = min(v, d[i + w + 1] + g) }; if x > 0 { v = min(v, d[i + w - 1] + g) } }
-        d[i] = v
-    } }
-    return d
+    if w <= 0 || h <= 0 { return [Float](repeating: 9999, count: w * h) }
+    return [Float](unsafeUninitializedCapacity: w * h) { d, n in
+        for i in 0..<(w * h) { d[i] = inside[i] ? 0 : 9999 }
+        chamferPasses(d.baseAddress!, w, h, x0: 0, x1: w, y0: 0, y1: h)
+        n = w * h
+    }
 }
+
+/// The two chamfer passes of `distanceField` over the box x0..<x1, y0..<y1 of a w x h field `d` that already holds its starting
+/// values (0 inside, 9999 elsewhere). Over the whole field this is distanceField. Every pixel takes the least of its own value
+/// and each neighbour's value plus 1 (beside) or 1.4142 (diagonal): first the neighbours left and above, top row first, then the
+/// neighbours right and below, bottom row first. The least of a set of Floats (none NaN, none below 0) does not depend on the
+/// order they are tried in, and each sum has the same two operands as in the plain loop, so the values are the same bit for bit.
+///
+/// Passes over a box. Write D for the result over the whole field and D' for the result when only a box B is visited, in the same
+/// order, pixels outside B keeping their starting values.
+///   (1) D' >= D everywhere: by induction over the order of the stores, every value D' is built from is >= the value D is built
+///       from (a pixel outside B never falls below its start, sums and least-of are monotone).
+///   (2) If B holds every pixel within K king's-move steps of an inside pixel, then D'(p) = D(p) wherever D(p) < K + 1.
+///       A value below 9999 was built by a chain of sums from an inside pixel's 0, one neighbour step a sum. After j steps the
+///       value is >= j (each step adds at least 1; rounding is monotone and j is a Float), and values only grow along the chain.
+///       So the chain of a value below K + 1 has at most K steps, every pixel on it lies within K steps of its inside pixel and
+///       so in B, and by induction along the chain B's pass finds the same candidates there; with (1) the values are equal.
+///   (3) Outside such a B, D >= K + 1 (more than K steps from every inside pixel) and D' is the starting 9999.
+/// So a reader that only asks "is the distance below t" for t <= K + 1, or uses the value only when it is, sees no difference.
+/// When every pixel outside B starts at 0, (1) alone gives D' = D everywhere, since those pixels stay 0 in both.
+func chamferPasses(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ h: Int, x0: Int, x1: Int, y0: Int, y1: Int) {
+    let o: Float = 1, g: Float = 1.4142
+    if x0 >= x1 || y0 >= y1 { return }
+    for y in y0..<y1 {
+        let p = d + y * w
+        if y == 0 {
+            for x in max(x0, 1)..<max(x1, max(x0, 1)) { p[x] = min(p[x], p[x - 1] + o) }
+            continue
+        }
+        let u = p - w
+        var x = x0
+        if x == 0 {
+            var v = min(p[0], u[0] + o)
+            if w > 1 { v = min(v, u[1] + g) }
+            p[0] = v; x = 1
+        }
+        let xe = min(x1, w - 1)
+        while x < xe {
+            var v = min(p[x], p[x - 1] + o)
+            v = min(v, u[x] + o); v = min(v, u[x - 1] + g); v = min(v, u[x + 1] + g)
+            p[x] = v; x += 1
+        }
+        if x < x1 {             // the last column: nothing above and to the right
+            var v = min(p[x], p[x - 1] + o)
+            v = min(v, u[x] + o); v = min(v, u[x - 1] + g)
+            p[x] = v
+        }
+    }
+    for y in stride(from: y1 - 1, through: y0, by: -1) {
+        let p = d + y * w
+        if y == h - 1 {
+            var x = min(x1 - 1, w - 2)
+            while x >= x0 { p[x] = min(p[x], p[x + 1] + o); x -= 1 }
+            continue
+        }
+        let b = p + w
+        var x = x1 - 1
+        if x == w - 1 {
+            var v = min(p[x], b[x] + o)
+            if x > 0 { v = min(v, b[x - 1] + g) }
+            p[x] = v; x -= 1
+        }
+        let xs = max(x0, 1)
+        while x >= xs {
+            var v = min(p[x], p[x + 1] + o)
+            v = min(v, b[x] + o); v = min(v, b[x + 1] + g); v = min(v, b[x - 1] + g)
+            p[x] = v; x -= 1
+        }
+        if x >= x0 {            // the first column: nothing below and to the left
+            var v = min(p[0], p[1] + o)
+            v = min(v, b[0] + o); v = min(v, b[1] + g)
+            p[0] = v
+        }
+    }
+}
+
+/// `smoothNoise(x, y, scale, seed)` for the pixels of one picture row after another, from values kept per lattice row.
+/// smoothNoise is (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy with a, b, c, d the hash of the four lattice
+/// points round the pixel. `top[x]` holds a * (1 - ux) + b * ux and `bot[x]` holds c * (1 - ux) + d * ux for the lattice row the
+/// picture row lies in: they do not depend on y inside that lattice row, and `bot` of one lattice row is `top` of the next (the
+/// same hashes in the same expression). `value` then does the two products and the sum that are left. Every operation has the
+/// operands it has in smoothNoise, in the same order, so the result is the same bit for bit (x and y must not be negative:
+/// smoothNoise's / and % round toward zero).
+struct NoiseRows {
+    let scale: Int, seed: Int
+    /// The columns the rows are kept for.
+    let xa: Int, xb: Int
+    private var top: UnsafeMutablePointer<Double>, bot: UnsafeMutablePointer<Double>
+    /// u[r] = f * f * (3 - 2 * f) for f = r / scale, and 1 - u[r]: smoothNoise's ux and uy by remainder.
+    private let u: UnsafeMutablePointer<Double>, omu: UnsafeMutablePointer<Double>
+    private let lattice: UnsafeMutablePointer<Double>
+    private var gy = Int.min
+    private var uy = 0.0, omuy = 1.0
+
+    /// Call `free()` when done.
+    init(_ scale: Int, _ seed: Int, _ xa: Int, _ xb: Int) {
+        precondition(scale > 0 && xa >= 0 && xa <= xb)
+        self.scale = scale; self.seed = seed; self.xa = xa; self.xb = xb
+        top = .allocate(capacity: max(1, xb)); bot = .allocate(capacity: max(1, xb))
+        u = .allocate(capacity: scale); omu = .allocate(capacity: scale)
+        lattice = .allocate(capacity: xb / scale + 2)
+        for r in 0..<scale {
+            let f = Double(r) / Double(scale)
+            let v = f * f * (3 - 2 * f)
+            u[r] = v; omu[r] = 1 - v
+        }
+    }
+    func free() { top.deallocate(); bot.deallocate(); u.deallocate(); omu.deallocate(); lattice.deallocate() }
+
+    private func fill(_ row: UnsafeMutablePointer<Double>, _ g: Int) {
+        if xa >= xb { return }
+        let g0 = xa / scale, g1 = (xb - 1) / scale
+        for gx in g0...(g1 + 1) { lattice[gx] = hash2(gx, g, seed) }
+        var x = xa, gx = g0, r = xa % scale
+        while x < xb {
+            row[x] = lattice[gx] * omu[r] + lattice[gx + 1] * u[r]
+            x += 1; r += 1
+            if r == scale { r = 0; gx += 1 }
+        }
+    }
+    /// Move to the picture row whose smoothNoise y is `y`.
+    mutating func setRow(_ y: Int) {
+        let g = y / scale, r = y % scale
+        uy = u[r]; omuy = omu[r]
+        if g == gy { return }
+        if g == gy + 1 { swap(&top, &bot); fill(bot, g + 1) } else { fill(top, g); fill(bot, g + 1) }
+        gy = g
+    }
+    /// smoothNoise(x, y, scale, seed) for the row set last, xa <= x < xb.
+    @inline(__always) func value(_ x: Int) -> Double { return top[x] * omuy + bot[x] * uy }
+}
+
+/// The island's tile letters as small numbers, so that the painters compare bytes and not Characters.
+enum TileCode {
+    static let land: UInt8 = 0, sea: UInt8 = 1, water: UInt8 = 2, bridge: UInt8 = 3, glass: UInt8 = 4, salt: UInt8 = 5
+    static let rock: UInt8 = 6, tar: UInt8 = 7, blank: UInt8 = 8, pine: UInt8 = 9
+}
+struct TileCodes {
+    /// One code a tile, ROWS x COLS.
+    let grid: [UInt8]
+    /// One code a picture column for every tile row, ROWS x MAP_W: the tile under pixel (x, y) is rows[(y / TILE) * MAP_W + x],
+    /// sea where the picture is wider than the tiles (isl.at gives "~" there).
+    let rows: [UInt8]
+    init(_ isl: Island) {
+        var grid = [UInt8](repeating: TileCode.land, count: ROWS * COLS), rows = [UInt8](repeating: TileCode.sea, count: ROWS * MAP_W)
+        for r in 0..<ROWS { for c in 0..<COLS {
+            let ch = isl.at(c, r)
+            // the same == the painters used to make; the letters are distinct, so the order of the tests does not matter
+            let code: UInt8 = ch == "~" ? TileCode.sea : ch == "w" ? TileCode.water : ch == "=" ? TileCode.bridge : ch == "g" ? TileCode.glass
+                : ch == "s" ? TileCode.salt : ch == "#" ? TileCode.rock : ch == "o" ? TileCode.tar : ch == "X" ? TileCode.blank : ch == "T" ? TileCode.pine : TileCode.land
+            grid[r * COLS + c] = code
+            let x0 = MAP_X0 + c * TILE
+            for x in max(0, x0)..<min(MAP_W, x0 + TILE) { rows[r * MAP_W + x] = code }
+        } }
+        self.grid = grid; self.rows = rows
+    }
+    /// The code of isl.at(c, r): sea outside the island.
+    func at(_ c: Int, _ r: Int) -> UInt8 { return c < 0 || r < 0 || c >= COLS || r >= ROWS ? TileCode.sea : grid[r * COLS + c] }
+}
+
+/// A colour as the four bytes of a pixel, read as one little-endian number: red lowest, then green, blue, and alpha 255.
+@inline(__always) func pixelWord(_ c: RGB) -> UInt32 { return UInt32(c.r) | (UInt32(c.g) << 8) | (UInt32(c.b) << 16) | 0xff00_0000 }
+/// Store a pixel word as pixel `i` of a picture's bytes.
+@inline(__always) func storePixel(_ pix: UnsafeMutableRawPointer, _ i: Int, _ word: UInt32) { pix.storeBytes(of: word.littleEndian, toByteOffset: i * 4, as: UInt32.self) }
+/// `shade` of a pixel word's colour, as a pixel word.
+func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p & 255), Int((p >> 8) & 255), Int((p >> 16) & 255)).shade(k)) }
 
 /// Sea, shore, sand, grass and river, painted pixel by pixel from how far each pixel lies from the water:
 /// a coast that wanders instead of following the grid, depth bands in the sea, a low cliff where land faces south.
-@discardableResult func paintGround(_ cv: Canvas, _ isl: Island) -> [UInt8] {
-    let W = MAP_W, H = MAP_H, T = TILE
-    func tile(_ x: Int, _ y: Int) -> Character {
-        let c = (x - MAP_X0) >= 0 ? (x - MAP_X0) / T : -1, r = y / T
-        return isl.at(c, r)
-    }
-    var sea = [Bool](repeating: false, count: W * H), river = sea, land = sea
-    for y in 0..<H { for x in 0..<W {
-        let ch = tile(x, y), i = y * W + x
-        if ch == "~" { sea[i] = true } else if ch == "w" || ch == "=" { river[i] = true } else { land[i] = true }
-    } }
-    let dSea = distanceField(W, H, sea), dRiver = distanceField(W, H, river), dLand = distanceField(W, H, land)
-    // 0 land, 1 sea, 2 river, after the coast has been worn back
-    var kind = [UInt8](repeating: 0, count: W * H)
-    var depth = [Float](repeating: 0, count: W * H)          // how far into the water
-    for y in 0..<H { for x in 0..<W {
-        let i = y * W + x
-        let wear = Float(1.5 + 3.0 * smoothNoise(x, y, 11, 3) + 1.0 * smoothNoise(x, y, 5, 4))
-        if sea[i] { kind[i] = 1; depth[i] = dLand[i] + wear }
-        else if river[i] { kind[i] = 2; depth[i] = dLand[i] + 1.5 }
-        else if dSea[i] < wear { kind[i] = 1; depth[i] = wear - dSea[i] }
-        else if dRiver[i] < 1.6 + Float(smoothNoise(x, y, 7, 5)) { kind[i] = 2; depth[i] = 1 }
-    } }
-    let deep = RGB(0x3d626d), mid = RGB(0x4c747b), shallow = RGB(0x66918f), pale = RGB(0x86ada3), foam = RGB(0xe9e4d0)
-    let wet = RGB(0xa3976f), sand = RGB(0xcbb988), sandL = RGB(0xd9c998), sandD = RGB(0xb9a777)
-    let grD = RGB(0x7b8358), grM = RGB(0x878f60), grL = RGB(0x92996a), mud = RGB(0x66704e)
-    let cliffT = RGB(0x4a4f52), cliffM = RGB(0x3a4049), cliffD = RGB(0x272d39)
-    let rivM = RGB(0x5b8789), rivL = RGB(0x78a4a0), rivD = RGB(0x4a7279)
-    for y in 0..<H { for x in 0..<W {
-        let i = y * W + x, k = kind[i], b = bayer4[(y & 3) * 4 + (x & 3)]
-        var col: RGB
-        if k == 0 {
-            let ds = Double(dSea[i]), ch = tile(x, y)
-            let reach = 9.0 + 7.0 * smoothNoise(x, y, 17, 7) + (ch == "g" || ch == "s" ? 40 : 0)
-            if ds < 4.2 + smoothNoise(x, y, 6, 8) { col = wet }
-            else if ds < reach + 3 * b {
-                col = sand
-                let g = hash2(x, y, 9)
-                if g > 0.965 { col = sandL } else if g < 0.03 { col = sandD }
-            } else {
-                // broad patches of lighter and darker turf, edges broken up by the dither
-                let n = 0.65 * smoothNoise(x, y, 31, 11) + 0.35 * smoothNoise(x, y, 13, 12) + (b - 0.5) * 0.14
-                col = n > 0.66 ? grL : n < 0.31 ? grD : grM
-                if Double(dRiver[i]) < 4.5 { col = mud }
+/// `cv` must be MAP_W x MAP_H.
+@discardableResult func paintGround(_ cv: Canvas, _ isl: Island) -> [UInt8] { return paintGround(cv, TileCodes(isl)) }
+
+/// One pass over the picture. For every pixel in turn, left to right and top row first: what it is (land, sea or river, after the
+/// coast has been worn back), its ground colour, the rock face if land stands just above it, and the turf detail. The plain
+/// painter did these as four passes; a pixel's result in each pass depends only on values of its own pixel and on `kind` of
+/// pixels above it, and the one write to another pixel (a tuft's tip, one row up) lands on a land pixel that is already finished,
+/// so the single pass stores the same bytes.
+@discardableResult func paintGround(_ cv: Canvas, _ tiles: TileCodes) -> [UInt8] {
+    let W = MAP_W, H = MAP_H, T = TILE, N = W * H
+    precondition(cv.w == W && cv.h == H && cv.px.count == N * 4, "paintGround paints a MAP_W x MAP_H picture")
+    let dSea = UnsafeMutablePointer<Float>.allocate(capacity: N), dRiver = UnsafeMutablePointer<Float>.allocate(capacity: N)
+    let dLand = UnsafeMutablePointer<Float>.allocate(capacity: N)
+    let depth = UnsafeMutablePointer<Float>.allocate(capacity: N)          // how far into the water; set where kind is not 0
+    let kind = UnsafeMutablePointer<UInt8>.allocate(capacity: N)           // 0 land, 1 sea, 2 river, after the coast has been worn back
+    let run = UnsafeMutablePointer<Int>.allocate(capacity: W)              // per column: pixels of water since the last land above
+    let bayer = UnsafeMutablePointer<Double>.allocate(capacity: 16)
+    defer { dSea.deallocate(); dRiver.deallocate(); dLand.deallocate(); depth.deallocate(); kind.deallocate(); run.deallocate(); bayer.deallocate() }
+    run.initialize(repeating: 0, count: W)
+    for i in 0..<16 { bayer[i] = bayer4[i] }
+
+    // the three distance fields: to the sea, to the river, to the land
+    var anyLand = false, anySea = false
+    var rx0 = W, rx1 = 0, ry0 = H, ry1 = 0                                 // the box round the river's pixels
+    tiles.rows.withUnsafeBufferPointer { code in
+        for r in 0..<ROWS {
+            let base = r * T * W
+            for x in 0..<W {
+                let c = code[r * W + x]
+                let isSea = c == TileCode.sea, isRiver = c == TileCode.water || c == TileCode.bridge
+                dSea[base + x] = isSea ? 0 : 9999; dRiver[base + x] = isRiver ? 0 : 9999; dLand[base + x] = isSea || isRiver ? 9999 : 0
+                if isRiver { rx0 = min(rx0, x); rx1 = max(rx1, x + 1); ry0 = min(ry0, r * T); ry1 = max(ry1, (r + 1) * T) }
+                else if isSea { anySea = true } else { anyLand = true }
             }
-        } else if k == 1 {
-            let d = Double(depth[i]) + 2.5 * smoothNoise(x, y, 9, 21)
-            if d < 2.4 { col = smoothNoise(x, y, 4, 22) > 0.3 ? foam : pale }
-            else if d < 7 + 3 * b { col = pale }
-            else if d < 17 + 6 * b { col = shallow }
-            else if d < 38 + 14 * b { col = mid }
-            else { col = deep }
-        } else {
-            let d = Double(depth[i])
-            col = d < 3 ? rivD : (d > 8 && smoothNoise(x, y * 3, 9, 31) > 0.72 ? rivL : rivM)
-        }
-        cv.set(x, y, col)
-    } }
-    // the land stands a little above the water: a low rock face wherever it looks south
-    let face = 6
-    for x in 0..<W {
-        var run = 0          // pixels of water since the last land above
-        for y in 0..<H {
-            let i = y * W + x
-            if kind[i] == 0 { run = 0; continue }
-            run += 1
-            if y - run < 0 { continue }                // water from the top edge down: no land above
-            let h = kind[i] == 1 ? face : 3
-            if run <= h {
-                let streak = hash2(x / 2, 0, 41) > 0.7
-                cv.set(x, y, run == 1 ? cliffT : run == h ? cliffD : (streak ? cliffD : cliffM))
-            } else if run == h + 1 && kind[i] == 1 && smoothNoise(x, y, 5, 42) > 0.25 { cv.set(x, y, foam) }
-            else if run <= h + 4 && kind[i] == 1 { cv.set(x, y, cv.get(x, y).shade(0.86)) }
+            for j in 1..<T {
+                memcpy(dSea + base + j * W, dSea + base, W * 4); memcpy(dRiver + base + j * W, dRiver + base, W * 4); memcpy(dLand + base + j * W, dLand + base, W * 4)
+            }
         }
     }
-    // turf detail: sparse tufts, and a grid faint enough to read without ruling the land into squares
-    for y in 2..<H { for x in 0..<W {
-        let i = y * W + x
-        if kind[i] != 0 { continue }
-        let c = cv.get(x, y)
-        let turf = c == grM || c == grL || c == grD
-        if turf && smoothNoise(x, y, 23, 91) > 0.78 && hash2(x, y, 92) > 0.993 && kind[i - W] == 0 {
-            // sea-pinks where the ground suits them
-            cv.set(x, y, RGB(0x5f6a48)); cv.set(x, y - 1, hash2(x, y, 93) > 0.5 ? RGB(0xe6dfc8) : RGB(0xc9a0a8)); continue
+    // a field with no inside pixel stays 9999 everywhere (9999 + 1 is never the lesser), so its passes are left out
+    if anySea { chamferPasses(dSea, W, H, x0: 0, x1: W, y0: 0, y1: H) }
+    if anyLand { chamferPasses(dLand, W, H, x0: 0, x1: W, y0: 0, y1: H) }
+    // The river's distance is only ever asked "is it below 1.6 + a noise value" (below 2.7) and "is it below 4.5": passes over the
+    // box of pixels within 4 steps of the river answer both as the whole field does (chamferPasses, (2) and (3), K = 4).
+    let riverReach = 4
+    if rx0 < rx1 { chamferPasses(dRiver, W, H, x0: max(0, rx0 - riverReach), x1: min(W, rx1 + riverReach), y0: max(0, ry0 - riverReach), y1: min(H, ry1 + riverReach)) }
+
+    let deep = pixelWord(RGB(0x3d626d)), mid = pixelWord(RGB(0x4c747b)), shallow = pixelWord(RGB(0x66918f)), pale = pixelWord(RGB(0x86ada3)), foam = pixelWord(RGB(0xe9e4d0))
+    let wet = pixelWord(RGB(0xa3976f)), sand = pixelWord(RGB(0xcbb988)), sandL = pixelWord(RGB(0xd9c998)), sandD = pixelWord(RGB(0xb9a777))
+    let grD = RGB(0x7b8358), grM = RGB(0x878f60), grL = RGB(0x92996a), mud = pixelWord(RGB(0x66704e))
+    let cliffT = pixelWord(RGB(0x4a4f52)), cliffM = pixelWord(RGB(0x3a4049)), cliffD = pixelWord(RGB(0x272d39))
+    let rivM = pixelWord(RGB(0x5b8789)), rivL = pixelWord(RGB(0x78a4a0)), rivD = pixelWord(RGB(0x4a7279))
+    // the colours the turf detail can give: grM, grL, grD and sand (in that order), plain, on a grid line, on a grid corner
+    let ground = [grM, grL, grD, RGB(0xcbb988)]
+    let groundWord = ground.map { pixelWord($0) }, lineWord = ground.map { pixelWord($0.shade(0.95)) }, cornerWord = ground.map { pixelWord($0.shade(0.84)) }
+    let pinkLeaf = pixelWord(RGB(0x5f6a48)), pinkA = pixelWord(RGB(0xe6dfc8)), pinkB = pixelWord(RGB(0xc9a0a8))
+    let tuftFoot = pixelWord(grD.shade(0.88)), tuftTip = pixelWord(grL.shade(1.06))
+    let face = 6
+
+    var n11 = NoiseRows(11, 3, 0, W), n5 = NoiseRows(5, 4, 0, W), n7 = NoiseRows(7, 5, 0, W), n17 = NoiseRows(17, 7, 0, W), n6 = NoiseRows(6, 8, 0, W)
+    var n31 = NoiseRows(31, 11, 0, W), n13 = NoiseRows(13, 12, 0, W), n9 = NoiseRows(9, 21, 0, W), n4 = NoiseRows(4, 22, 0, W)
+    var nRiver = NoiseRows(9, 31, 0, W), n23 = NoiseRows(23, 91, 0, W)
+    defer { n11.free(); n5.free(); n7.free(); n17.free(); n6.free(); n31.free(); n13.free(); n9.free(); n4.free(); nRiver.free(); n23.free() }
+
+    tiles.rows.withUnsafeBufferPointer { codes in
+        cv.px.withUnsafeMutableBytes { raw in
+            let pix = raw.baseAddress!
+            for y in 0..<H {
+                n11.setRow(y); n5.setRow(y); n7.setRow(y); n17.setRow(y); n6.setRow(y); n31.setRow(y); n13.setRow(y); n9.setRow(y); n4.setRow(y)
+                nRiver.setRow(y * 3); n23.setRow(y)
+                let code = codes.baseAddress! + (y / T) * W
+                let ly = y % T, brow = bayer + (y & 3) * 4
+                var i = y * W
+                for x in 0..<W {
+                    let c = code[x]
+                    // what the pixel is
+                    var k: UInt8 = 0
+                    if c == TileCode.sea {
+                        let wear = Float(1.5 + 3.0 * n11.value(x) + 1.0 * n5.value(x))
+                        k = 1; depth[i] = dLand[i] + wear
+                    } else if c == TileCode.water || c == TileCode.bridge {
+                        k = 2; depth[i] = dLand[i] + 1.5
+                    } else {
+                        let wear = Float(1.5 + 3.0 * n11.value(x) + 1.0 * n5.value(x))
+                        if dSea[i] < wear { k = 1; depth[i] = wear - dSea[i] }
+                        else if dRiver[i] < 1.6 + Float(n7.value(x)) { k = 2; depth[i] = 1 }
+                    }
+                    kind[i] = k
+                    let b = brow[x & 3]
+                    var col: UInt32
+                    if k == 0 {
+                        run[x] = 0
+                        var g = -1          // which of `ground` the pixel is, -1 for none of them
+                        let ds = Double(dSea[i])
+                        if ds < 4.2 + n6.value(x) { col = wet }
+                        else {
+                            let reach = 9.0 + 7.0 * n17.value(x) + (c == TileCode.glass || c == TileCode.salt ? 40 : 0)
+                            if ds < reach + 3 * b {
+                                col = sand; g = 3
+                                let grain = hash2(x, y, 9)
+                                if grain > 0.965 { col = sandL; g = -1 } else if grain < 0.03 { col = sandD; g = -1 }
+                            } else {
+                                // broad patches of lighter and darker turf, edges broken up by the dither
+                                let n = 0.65 * n31.value(x) + 0.35 * n13.value(x) + (b - 0.5) * 0.14
+                                g = n > 0.66 ? 1 : n < 0.31 ? 2 : 0
+                                col = groundWord[g]
+                                if Double(dRiver[i]) < 4.5 { col = mud; g = -1 }
+                            }
+                        }
+                        // turf detail: sparse tufts, and a grid faint enough to read without ruling the land into squares
+                        if y >= 2 && g >= 0 {
+                            var pink = false
+                            if g < 3 && kind[i - W] == 0 {
+                                if n23.value(x) > 0.78 && hash2(x, y, 92) > 0.993 {
+                                    // sea-pinks where the ground suits them
+                                    col = pinkLeaf; pink = true
+                                    storePixel(pix, i - W, hash2(x, y, 93) > 0.5 ? pinkA : pinkB)
+                                } else if hash2(x, y, 51) > 0.992 {
+                                    col = tuftFoot
+                                    storePixel(pix, i - W, tuftTip)
+                                }
+                            }
+                            if !pink && x >= MAP_X0 {
+                                let lx = (x - MAP_X0) % T
+                                if lx == 0 || ly == 0 { col = (lx < 3 && ly == 0) || (ly < 3 && lx == 0) ? cornerWord[g] : lineWord[g] }
+                            }
+                        }
+                    } else {
+                        if k == 1 {
+                            let d = Double(depth[i]) + 2.5 * n9.value(x)
+                            if d < 2.4 { col = n4.value(x) > 0.3 ? foam : pale }
+                            else if d < 7 + 3 * b { col = pale }
+                            else if d < 17 + 6 * b { col = shallow }
+                            else if d < 38 + 14 * b { col = mid }
+                            else { col = deep }
+                        } else {
+                            let d = Double(depth[i])
+                            col = d < 3 ? rivD : (d > 8 && nRiver.value(x) > 0.72 ? rivL : rivM)
+                        }
+                        // the land stands a little above the water: a low rock face wherever it looks south
+                        let r = run[x] + 1
+                        run[x] = r
+                        if r <= face + 4 && r <= y {            // r > y: water from the top edge down, no land above
+                            let h = k == 1 ? face : 3
+                            if r <= h {
+                                let streak = hash2(x / 2, 0, 41) > 0.7
+                                col = r == 1 ? cliffT : r == h ? cliffD : (streak ? cliffD : cliffM)
+                            } else if r == h + 1 && k == 1 && smoothNoise(x, y, 5, 42) > 0.25 { col = foam }
+                            else if r <= h + 4 && k == 1 { col = shadeWord(col, 0.86) }
+                        }
+                    }
+                    storePixel(pix, i, col)
+                    i += 1
+                }
+            }
         }
-        if turf && hash2(x, y, 51) > 0.992 && kind[i - W] == 0 {
-            cv.set(x, y, grD.shade(0.88)); cv.set(x, y - 1, grL.shade(1.06))
-        }
-        let lx = (x - MAP_X0) % T, ly = y % T
-        if (x - MAP_X0) >= 0 && (lx == 0 || ly == 0) && (turf || c == sand) {
-            let corner = (lx < 3 && ly == 0) || (ly < 3 && lx == 0)
-            cv.set(x, y, c.shade(corner ? 0.84 : 0.95))
-        }
-    } }
+    }
     // light catching the swell, away from shore
     for n in 0..<140 {
         let x = Int(hash2(n, 1, 61) * Double(W - 12)), y = Int(hash2(n, 2, 62) * Double(H - 2)), len = 3 + Int(hash2(n, 3, 63) * 6)
         var ok = true
         for j in -2..<(len + 2) where x + j < 0 || x + j >= W || kind[y * W + x + j] != 1 || depth[y * W + x + j] < 14 { ok = false }
         if !ok { continue }
-        let c = hash2(n, 4, 64) > 0.6 ? pale : shallow
+        let c = hash2(n, 4, 64) > 0.6 ? RGB(0x86ada3) : RGB(0x66918f)
         for j in 0..<len { cv.set(x + j, y, c) }
-        if len > 5 { cv.set(x + 1, y + 1, mid); cv.set(x + 2, y + 1, mid) }
+        if len > 5 { cv.set(x + 1, y + 1, RGB(0x4c747b)); cv.set(x + 2, y + 1, RGB(0x4c747b)) }
     }
-    return kind
+    return Array(UnsafeBufferPointer(start: kind, count: N))
 }
 
 /// Rock outcrops and ink seeps, shaped from how deep each pixel sits inside its patch so they read as masses, not tiles.
