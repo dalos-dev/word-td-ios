@@ -12,62 +12,213 @@ final class Strand {
     private(set) var wordAt: [Int32]           // pixel index -> word index, or -1
     private(set) var labels: [(String, Double, Double)] = []     // letter, x, y
     private(set) var rmax = 0.0
-    private var indexOf: [String: Int] = [:]
     private var tiers: [UInt8]
 
     convenience init(lex: Lexicon) { self.init(words: lex.stoneWords) }
 
-    /// `ws` in ascending order, as `Lexicon.stoneWords` is.
+    /// Scratch space for the builder: `count` copies of `v`. The caller frees it.
+    private static func scratch<T>(_ count: Int, _ v: T) -> UnsafeMutableBufferPointer<T> {
+        let b = UnsafeMutableBufferPointer<T>.allocate(capacity: count)
+        b.initialize(repeating: v)
+        return b
+    }
+    /// Scratch space whose every entry the caller writes before reading it.
+    private static func scratch<T>(_ count: Int, of: T.Type) -> UnsafeMutableBufferPointer<T> {
+        return UnsafeMutableBufferPointer<T>.allocate(capacity: count)
+    }
+
+    /// `ws` in ascending order, as `Lexicon.stoneWords` is (Words.swift: the keys of a dictionary, `.sorted()`).
+    /// The order is used twice: ties between words of one score fall in list order, and `index(of:)` searches the list.
+    /// Each step below does once what its result needs: one score per word, one distance and one bearing per pixel
+    /// used, one store per table entry. Linux/equiv_strand.swift checks the result against the first, sort-based builder.
     init(words ws: [String]) {
-        let W = Strand.W, H = Strand.H
+        let W = Strand.W, H = Strand.H, CX = Strand.CX, CY = Strand.CY
         words = ws
-        let n = words.count
-        tiers = words.map { UInt8(wordTier($0)) }
-        pixelOf = [Int32](repeating: -1, count: n)
-        wordAt = [Int32](repeating: -1, count: W * H)
-        // the n pixels nearest the island, outside its shore
-        var cand: [(Double, Double, Int32)] = []          // radius, angle, pixel
-        cand.reserveCapacity(W * H)
+        let n = ws.count
+
+        // 1. Words. A word's score is its letter values plus two per letter: what `wordTier` cuts into tiers, and
+        // what orders a letter's words outward. Scores are small whole numbers, so the tier is looked up per score
+        // and the words are put in (first letter, score, list order) order by counting, without comparing words.
+        let score = Strand.scratch(n, of: Int.self)
+        let letter = Strand.scratch(n, of: UInt8.self)            // 0...25, or 26 for a word that starts with no letter
+        let value = Strand.scratch(256, 2)                        // what one byte of a word adds to its score
+        defer { score.deallocate(); letter.deallocate(); value.deallocate() }
+        for l in 0..<26 { value[97 + l] = 2 + letterValues[l] }
+        var lo = Int.max, hi = Int.min
+        for i in 0..<n {
+            let u8 = ws[i].utf8
+            var s = 0, a: UInt8 = 0
+            let fast: (Int, UInt8)? = u8.withContiguousStorageIfAvailable { bytes in
+                var s = 0
+                for u in bytes { s &+= value[Int(u)] }
+                return (s, bytes.first ?? 0)
+            }
+            if let f = fast { (s, a) = f } else {
+                for u in u8 { s &+= value[Int(u)] }
+                a = u8.first ?? 0
+            }
+            letter[i] = a >= 97 && a <= 122 ? a - 97 : 26
+            score[i] = s
+            if s < lo { lo = s }
+            if s > hi { hi = s }
+        }
+        let span = n == 0 ? 0 : hi - lo + 1
+        let tierOf = Strand.scratch(span, UInt8(0))               // by score; 0 = not asked yet
+        let slot = Strand.scratch(27 * span + 1, Int32(0))        // how many words per (letter, score), then where each run starts
+        let tier = Strand.scratch(n, of: UInt8.self)
+        let order = Strand.scratch(n, of: Int32.self)                  // word indices by (letter, score, list order)
+        defer { tierOf.deallocate(); slot.deallocate(); tier.deallocate(); order.deallocate() }
+        for i in 0..<n {
+            let k = score[i] - lo
+            if tierOf[k] == 0 { tierOf[k] = UInt8(wordTier(ws[i])) }
+            tier[i] = tierOf[k]
+            slot[Int(letter[i]) * span + k] += 1
+        }
+        tiers = Array(tier)
+        var letterStart = [Int](repeating: 0, count: 28)          // where each letter's words start in `order`
+        var acc: Int32 = 0
+        for l in 0..<27 {
+            letterStart[l] = Int(acc)
+            for k in (l * span)..<((l + 1) * span) { let c = slot[k]; slot[k] = acc; acc += c }
+        }
+        letterStart[27] = n
+        for i in 0..<n {
+            let k = Int(letter[i]) * span + score[i] - lo
+            order[Int(slot[k])] = Int32(i); slot[k] += 1
+        }
+
+        // 2. The pixels nearest the island, outside its shore, in (distance, pixel) order. With a = x - CX and
+        // b = y - CY the centre of a pixel lies sqrt(2q + 0.5) from the island's, q = (a(a+1) + b(b+1)) / 2 a whole
+        // number, so distance order is q order and the pixels are placed by counting, in pixel order within one q.
+        var qMin = 0                                              // the least q outside the shore
+        while (Double(2 * qMin) + 0.5).squareRoot() < Strand.R0 { qMin += 1 }
+        // a and -a-1 give one term, as do b and -b-1, so a quarter of the picture is counted for all four
+        let aTop = max(W - 1 - CX, CX - 1), bTop = max(H - 1 - CY, CY - 1)
+        let qTop = max(qMin, (aTop * (aTop + 1) + bTop * (bTop + 1)) >> 1)
+        let qStart = Strand.scratch(qTop + 1, Int32(0))           // how many pixels per q, then where each run starts
+        defer { qStart.deallocate() }
+        for b in 0...bTop {
+            let rows: Int32 = (b <= H - 1 - CY ? 1 : 0) + (b <= CY - 1 ? 1 : 0), rb = b * (b + 1)
+            for a in 0...aTop { qStart[(a * (a + 1) + rb) >> 1] += rows * ((a <= W - 1 - CX ? 1 : 0) + (a <= CX - 1 ? 1 : 0)) }
+        }
+        var outside = W * H
+        for q in 0..<qMin { outside -= Int(qStart[q]) }
+        let take = min(n, outside)                                // the old `ring.count`
+        var qCut = qMin - 1                                       // the last q any taken pixel has
+        acc = 0
+        while Int(acc) < take { qCut += 1; let c = qStart[qCut]; qStart[qCut] = acc; acc += c }
+        // Each taken pixel's bearing is worked out as it is placed, and counted into one of 16,384 bearing bands.
+        // The band number never decreases as the bearing grows (a product with a positive constant, cut to a whole
+        // number), so every pixel of a lower band comes before every pixel of a higher one in bearing order.
+        let ring = Strand.scratch(take, of: Int32.self)           // pixel indices, nearest first
+        let bearing = Strand.scratch(take, of: Double.self)       // degrees clockwise from north, 0 ..< 360
+        let band = Strand.scratch(take, of: Int32.self)
+        let bands = 1 << 14, perDegree = Double(bands) / 360
+        let bandSlice = Strand.scratch(bands + 1, Int32(0))       // pixels per band, then the band's slice
+        defer { ring.deallocate(); bearing.deallocate(); band.deallocate(); bandSlice.deallocate() }
         for y in 0..<H {
+            let rb = (y - CY) * (y - CY + 1)
+            if rb >> 1 > qCut { continue }
+            let dy = Double(y - CY) + 0.5
             for x in 0..<W {
-                let dx = Double(x - Strand.CX) + 0.5, dy = Double(y - Strand.CY) + 0.5
-                let rad = (dx * dx + dy * dy).squareRoot()
-                if rad < Strand.R0 { continue }
+                let q = ((x - CX) * (x - CX + 1) + rb) >> 1
+                if q < qMin || q > qCut { continue }
+                let at = Int(qStart[q]); qStart[q] += 1
+                if at >= take { continue }
+                ring[at] = Int32(y * W + x)
+                let dx = Double(x - CX) + 0.5
                 var ang = atan2(dy, dx) * 180 / Double.pi + 90
                 if ang < 0 { ang += 360 }
                 if ang >= 360 { ang -= 360 }
-                cand.append((rad, ang, Int32(y * W + x)))
+                bearing[at] = ang
+                let b = Int(ang * perDegree)
+                band[at] = Int32(b); bandSlice[b] += 1
             }
         }
-        cand.sort { $0.0 != $1.0 ? $0.0 < $1.0 : $0.2 < $1.2 }
-        var ring = Array(cand.prefix(n))
-        rmax = ring.last?.0 ?? 100
-        ring.sort { $0.1 != $1.1 ? $0.1 < $1.1 : ($0.0 != $1.0 ? $0.0 < $1.0 : $0.2 < $1.2) }
-        // one slice per letter, hardest words furthest out
-        var byLetter = [[Int]](repeating: [], count: 26)
-        for (i, w) in words.enumerated() { if let a = w.utf8.first, a >= 97, a <= 122 { byLetter[Int(a) - 97].append(i) } }
+        if take > 0 {
+            let p = Int(ring[take - 1]), dx = Double(p % W - CX) + 0.5, dy = Double(p / W - CY) + 0.5
+            rmax = (dx * dx + dy * dy).squareRoot()
+        } else { rmax = 100 }
+
+        // 3. One slice of the ring per letter, clockwise from north. A slice is a run of the ring in bearing order,
+        // so only which slice a pixel falls in is needed, not the whole order: a band that lies inside one slice
+        // gives that slice to all its pixels, and only the few bands cut by a slice boundary are put in order.
+        var sliceLetter: [Int] = [], sliceEnd: [Int] = []         // the letters that get a slice, and the rank each slice ends before
         var start = 0
         for l in 0..<26 {
-            let ws = byLetter[l].sorted { a, b in
-                let sa = letterSum(words[a]) + 2 * words[a].utf8.count, sb = letterSum(words[b]) + 2 * words[b].utf8.count
-                return sa != sb ? sa < sb : words[a] < words[b]
-            }
-            if ws.isEmpty || start + ws.count > ring.count { continue }
-            var chunk = Array(ring[start..<(start + ws.count)])
-            let mid = (chunk.first!.1 + chunk.last!.1) / 2
-            chunk.sort { $0.0 != $1.0 ? $0.0 < $1.0 : $0.2 < $1.2 }
-            for (j, wi) in ws.enumerated() { pixelOf[wi] = chunk[j].2; wordAt[Int(chunk[j].2)] = Int32(wi) }
-            if ws.count > 900 {
-                let a = mid * Double.pi / 180
-                labels.append((String(UnicodeScalar(UInt8(65 + l))), Double(Strand.CX) + sin(a) * (rmax + 10), Double(Strand.CY) - cos(a) * (rmax + 10)))
-            }
-            start += ws.count
+            let c = letterStart[l + 1] - letterStart[l]
+            if c == 0 || start + c > take { continue }
+            start += c
+            sliceLetter.append(l); sliceEnd.append(start)
         }
-        for (i, w) in words.enumerated() { indexOf[w] = i }
+        let slices = sliceLetter.count                            // slice number `slices` stands for "past the last slice"
+        let cut: Int32 = -1                                       // marks a band that a slice boundary passes through
+        var cutFirstRank: [Int32: Int] = [:]
+        var rank = 0, s = 0
+        for b in 0...bands {
+            let c = Int(bandSlice[b])
+            if c == 0 { continue }
+            while s < slices && sliceEnd[s] <= rank { s += 1 }
+            if s < slices && sliceEnd[s] < rank + c { bandSlice[b] = cut; cutFirstRank[Int32(b)] = rank } else { bandSlice[b] = Int32(s) }
+            rank += c
+        }
+        var sliceOfCut: [Int: Int32] = [:]                        // ring position -> slice, for pixels in cut bands
+        if !cutFirstRank.isEmpty {
+            var inCut: [Int] = []
+            for i in 0..<take where bandSlice[Int(band[i])] == cut { inCut.append(i) }
+            // ring position order is (distance, pixel) order, so this is the old (bearing, distance, pixel) order
+            inCut.sort { bearing[$0] != bearing[$1] ? bearing[$0] < bearing[$1] : $0 < $1 }
+            var k = 0
+            while k < inCut.count {
+                let b = band[inCut[k]]
+                var r = cutFirstRank[b]!, t = 0
+                while k < inCut.count && band[inCut[k]] == b {
+                    while t < slices && sliceEnd[t] <= r { t += 1 }
+                    sliceOfCut[inCut[k]] = Int32(t)
+                    k += 1; r += 1
+                }
+            }
+        }
+
+        // 4. Within a slice, the hardest words furthest out: the slice's pixels, nearest first, take its words in order.
+        var pixel = [Int32](repeating: -1, count: n)
+        var word = [Int32](repeating: -1, count: W * H)
+        let next = Strand.scratch(slices + 1, 0)                  // the next word of each slice, as a place in `order`
+        let first = Strand.scratch(slices + 1, Double.infinity), last = Strand.scratch(slices + 1, -Double.infinity)
+        defer { next.deallocate(); first.deallocate(); last.deallocate() }
+        for t in 0..<slices { next[t] = letterStart[sliceLetter[t]] }
+        pixel.withUnsafeMutableBufferPointer { pixel in
+            word.withUnsafeMutableBufferPointer { word in
+                for i in 0..<take {
+                    var t = Int(bandSlice[Int(band[i])])
+                    if t < 0 { t = Int(sliceOfCut[i]!) }
+                    if t == slices { continue }
+                    let wi = order[next[t]]; next[t] += 1
+                    pixel[Int(wi)] = ring[i]; word[Int(ring[i])] = wi
+                    let ang = bearing[i]
+                    if ang < first[t] { first[t] = ang }
+                    if ang > last[t] { last[t] = ang }
+                }
+            }
+        }
+        pixelOf = pixel; wordAt = word
+        for t in 0..<slices where letterStart[sliceLetter[t] + 1] - letterStart[sliceLetter[t]] > 900 {
+            let mid = (first[t] + last[t]) / 2
+            let a = mid * Double.pi / 180
+            labels.append((String(UnicodeScalar(UInt8(65 + sliceLetter[t]))), Double(CX) + sin(a) * (rmax + 10), Double(CY) - cos(a) * (rmax + 10)))
+        }
     }
 
     func tier(_ i: Int) -> Int { return Int(tiers[i]) }
-    func index(of word: String) -> Int? { return indexOf[word] }
+    /// Where `word` is in the list (the last place, were it there twice): a search of the ascending list.
+    func index(of word: String) -> Int? {
+        var lo = 0, hi = words.count                              // the first place whose word comes after `word` is in lo...hi
+        while lo < hi {
+            let m = (lo + hi) / 2
+            if words[m] <= word { lo = m + 1 } else { hi = m }
+        }
+        return lo > 0 && words[lo - 1] == word ? lo - 1 : nil
+    }
     func position(_ i: Int) -> (Int, Int) { let p = Int(pixelOf[i]); return (p % Strand.W, p / Strand.W) }
 
     /// The grain at, or nearest to, a point on the strand.
@@ -108,7 +259,7 @@ final class Strand {
         }
         // kept grains, each with a faint spill onto its neighbours so a single grain can be found
         for w in kept {
-            guard let i = indexOf[w], pixelOf[i] >= 0 else { continue }
+            guard let i = index(of: w), pixelOf[i] >= 0 else { continue }
             let p = Int(pixelOf[i]), x = p % W, y = p / W
             let c = colour(i, kept: true)
             for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -117,7 +268,7 @@ final class Strand {
             }
         }
         for w in kept {
-            guard let i = indexOf[w], pixelOf[i] >= 0 else { continue }
+            guard let i = index(of: w), pixelOf[i] >= 0 else { continue }
             let p = Int(pixelOf[i])
             cv.set(p % W, p / W, colour(i, kept: true))
         }

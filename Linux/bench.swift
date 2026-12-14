@@ -409,6 +409,47 @@ let benchCases: [BenchCase] = [
         // nothing: what the measuring itself costs
         return { t in t.region { }; return 1 }
     },
+    // ---- package C (the Archipelago) ----
+    BenchCase(name: "strand_index_of", reps: 20) {
+        // finding a word's place on the chart by name: 1,000 words that are there and 1,000 that are not
+        let lex = loadLex(); let st = Strand(lex: lex)
+        var asks: [String] = []
+        for k in 0..<1000 { let w = lex.stoneWords[(k * 7919) % lex.stoneWords.count]; asks.append(w); asks.append(w + "q") }
+        return { t in t.region { var n = 0; for w in asks { if let i = st.index(of: w) { n &+= i } }; benchSink &+= n }; return asks.count }
+    },
+    BenchCase(name: "probe_strand_tables", reps: 5) {
+        // the least any builder of the chart's tables does, by count: it stores each entry of wordAt (210,600), pixelOf
+        // and tiers (78,893 each) once, copied from ready-made tables, and reads each letter of each word once (a sum
+        // over the 573,778 bytes laid end to end). No scoring, no ordering, no geometry.
+        let lex = loadLex(); let st = Strand(lex: lex)
+        let pixelOf = st.pixelOf, wordAt = st.wordAt
+        let tiers = (0..<st.words.count).map { UInt8(st.tier($0)) }
+        var bytes: [UInt8] = []; for w in st.words { bytes.append(contentsOf: w.utf8) }
+        func copy<T>(_ a: [T]) -> [T] { return [T](unsafeUninitializedCapacity: a.count) { buf, n in a.withUnsafeBufferPointer { _ = buf.initialize(from: $0) }; n = a.count } }
+        return { t in
+            t.region {
+                benchKeep(copy(wordAt)); benchKeep(copy(pixelOf)); benchKeep(copy(tiers))
+                var s = 0; bytes.withUnsafeBufferPointer { for u in $0 { s &+= Int(u) } }
+                benchSink &+= s
+            }
+            return wordAt.count + pixelOf.count + tiers.count
+        }
+    },
+    BenchCase(name: "probe_strand_bearings", reps: 5) {
+        // one bearing per charted pixel, by the expression the chart is defined with (Strand.swift: atan2 in degrees
+        // from north) and nothing else. It bounds only builders that take each pixel's bearing from atan2.
+        let lex = loadLex(); let st = Strand(lex: lex)
+        var at: [(Double, Double)] = []
+        for p in st.pixelOf where p >= 0 { at.append((Double(Int(p) % Strand.W - Strand.CX) + 0.5, Double(Int(p) / Strand.W - Strand.CY) + 0.5)) }
+        return { t in
+            t.region {
+                var s = 0.0
+                for (dx, dy) in at { var ang = atan2(dy, dx) * 180 / Double.pi + 90; if ang < 0 { ang += 360 }; if ang >= 360 { ang -= 360 }; s += ang }
+                benchSink &+= Int(s)
+            }
+            return at.count
+        }
+    },
 ]
 
 func bench(_ name: String) {

@@ -302,10 +302,11 @@ func equivStrand() {
     var skew: [String] = []                                                                              // a letter too big for what is left, then small ones that fit
     for i in 0..<120_000 { skew.append("a" + String([abc[i / 17576 % 26], abc[i / 676 % 26], abc[i / 26 % 26], abc[i % 26]])) }
     for i in 0..<120_000 { skew.append("b" + String([abc[i / 17576 % 26], abc[i / 676 % 26], abc[i / 26 % 26], abc[i % 26]])) }
-    for i in 0..<1000 { skew.append("c" + String([abc[i / 26 % 26], abc[i % 26]])) }
+    for i in 0..<1000 { skew.append("c" + String([abc[i / 676 % 26], abc[i / 26 % 26], abc[i % 26]])) }
     lists.append(("a and b too big together, c fits", skew))
     var made = EquivTally(), madePics = EquivTally()
     for (name, ws) in lists {
+        for i in ws.indices.dropFirst() where ws[i - 1] > ws[i] { print("  list not ascending (the check itself is wrong):", name); exit(1) }
         let o = RefStrand(words: ws), s = Strand(words: ws)
         let t = equivFields(o, s, probes: ["", "oak", "zzzz", "aaaa", "a"])
         var kept = Set<String>(); for _ in 0..<min(50, ws.count) { kept.insert(ws[rng.int(ws.count)]) }
