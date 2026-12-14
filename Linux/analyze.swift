@@ -24,13 +24,11 @@ func analyze() {
             botDay(gm)
             for s in gm.stones.suffix(gm.stones.count - before) { stonesPlaced += 1; wordLen += s.word.count; kindCount[s.kind, default: 0] += 1; kindPower[s.kind, default: 0] += s.base; if s.kind == "N" { hadHarv = true } }
             if !gm.bearings.isEmpty { hadLine = true; linesFormed += gm.bearings.count }
-            let alive = Set(gm.stones.map { $0.word })
             let snapshot = gm.stones
             gm.beginNight(); nightsPlayed += 1
             while gm.phase == .night { _ = gm.nightTick(); beats += 1 }
             for s in snapshot { kindDealt[s.kind, default: 0] += s.dealt; s.dealt = 0 }
             for s in snapshot where !gm.stones.contains(where: { $0 === s }) { kindLost[s.kind, default: 0] += 1 }
-            _ = alive
             gathered += gm.report.gained.values.reduce(0, +)
             if gm.phase == .dawn { gm.nextDay() }
         }

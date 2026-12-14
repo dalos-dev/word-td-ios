@@ -49,40 +49,6 @@ func play(_ lex: Lexicon, _ word: String, seed: UInt64 = 0, maxLen: Int = 9, loa
     return gm
 }
 
-/// A bot that uses the whole game: a harvester early, purchases when it can afford them, and the night's rally.
-func playPlanner(_ lex: Lexicon, _ word: String, economy: Int, rally: Bool) -> Game {
-    let gm = Game(lex: lex, word: word)
-    while gm.phase == .day {
-        if economy == 2 && gm.night <= 3 && !gm.stones.contains(where: { $0.kind == "N" }) {
-            // the strongest Material the rack spells, where its circle covers the most
-            var bestW: String? = nil
-            for cand in gm.lex.stoneWords where gm.lex.kind(cand) == "N" && gm.canSpell(cand) { if bestW == nil || wordPower(cand) > wordPower(bestW!) { bestW = cand } }
-            if let w = bestW, { () -> Bool in var rest = gm.rack; for ch in w { if let i = rest.firstIndex(of: ch) { rest.remove(at: i) } }; return gm.lex.rackQuality(rest).fighters >= 2 }() {
-                var bestC: Cell? = nil; var bs = 0
-                for r in 0..<ROWS { for c in 0..<COLS where gm.isOpen(c, r) {
-                    let got = gm.gather(c: c, r: r, reach: 2, cap: 9).values.reduce(0, +)
-                    if got > bs { bs = got; bestC = Cell(c, r) }
-                } }
-                if let p = bestC { gm.place(w, p.c, p.r) }
-            }
-        }
-        botDay(gm)
-        if economy > 0 {
-                    if gm.res["glass"]! >= gm.engraveCost { _ = gm.engrave("e") || gm.engrave("a") || gm.engrave("s") }
-        }
-        gm.beginNight()
-        var beat = 0
-        while gm.phase == .night {
-            beat += 1
-            _ = gm.nightTick()
-        }
-        if gm.phase == .dawn { gm.nextDay() }
-    }
-    plannerGathered += gm.report.gained.values.reduce(0, +); plannerGames += 1
-    return gm
-}
-var plannerGathered = 0, plannerGames = 0
-
 func runTests() {
     let lex = loadLex()
     // parity with the Python reference
@@ -329,23 +295,11 @@ func stress() {
     for t in 1...8 { print("  tier", t, "words", tierN[t], String(format: "lanes %.2f", Double(laneSum[t]) / Double(max(1, tierN[t])))) }
 }
 
-func playtests() {
-    let lex = loadLex()
-    var rng = RNG(4)
-    var byTier = [[String]](repeating: [], count: 9)
-    var tries = 0
-    while tries < 20000 && byTier[1...].contains(where: { $0.count < 25 }) {
-        tries += 1
-        let w = lex.stoneWords[rng.int(lex.stoneWords.count)], t = wordTier(w)
-        if byTier[t].count < 25 { byTier[t].append(w) }
-    }
-    _ = byTier
-    print("the old bots are retired: run `balance` for the look-ahead bots")
-}
+func playtests() { print("the old bots are retired: run `balance` for the look-ahead bots") }
 
 /// A careful player. Each day it tries its best few words on the most promising tiles, plays out the coming night
 /// in its head for each, and keeps whichever leaves the island in the best state.
-func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: Bool, perDay: Int = 2) -> Game {
+func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: Bool) -> Game {
     let gm = Game(lex: lex, word: word)
     if spend, let v = ProcessInfo.processInfo.environment["BOTRES"], let n = Int(v) { for k in ["tar", "salt", "glass"] { gm.res[k] = n } }
     func outcome(_ g: Game) -> Int {
@@ -379,7 +333,7 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
             for (ch, _) in cnt.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).prefix(3) { _ = gm.engrave(ch) }
             if gm.rackSize >= Game.maxRack { _ = gm.buyHarvest() }
         }
-        for _ in 0..<(spend ? perDay + 1 : perDay) {
+        for _ in 0..<(spend ? 3 : 2) {
             var cands: [String] = []
             for w in lex.stoneWords where w.count <= maxLen && gm.canSpell(w) { cands.append(w) }
             cands.sort { gm.power($0) != gm.power($1) ? gm.power($0) > gm.power($1) : $0 < $1 }
@@ -426,10 +380,10 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
         _ = gm.runNight()
         expertGained += gm.report.gained.values.reduce(0, +)
     }
-    expertStones += gm.stones.count; expertGames += 1; expertNights += gm.night; expertKills += gm.kills
+    expertGames += 1
     return gm
 }
-var expertStones = 0, expertGames = 0, expertNights = 0, expertGained = 0, expertKills = 0
+var expertGames = 0, expertGained = 0
 
 func balance(_ args: [String]) {
     let lex = loadLex()
@@ -452,7 +406,7 @@ func balance(_ args: [String]) {
             line += "  \(t):\(won) n\(reach / max(1, byTier[t].count))"
         }
         print(line + "  of \(per) (n = mean wave reached x10; \(NIGHTS * 10 + 10) = charted)   gathered \(expertGained * 10 / max(1, expertGames)) /10")
-        expertStones = 0; expertGames = 0; expertNights = 0; expertGained = 0
+        expertGames = 0; expertGained = 0
     }
 }
 
