@@ -41,9 +41,14 @@ final class Canvas {
         let i = (y * w + x) * 4
         return RGB(Int(px[i]), Int(px[i + 1]), Int(px[i + 2]))
     }
-    func rect(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ c: RGB) {
+    /// The part of the block rw x rh at (x, y) that lies in the picture, as columns x0..<x1 and rows y0..<y1; nil when none does.
+    @inline(__always) func clip(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int) -> (x0: Int, y0: Int, x1: Int, y1: Int)? {
         let x0 = max(0, x), y0 = max(0, y), x1 = min(w, x + rw), y1 = min(h, y + rh)
-        if x1 <= x0 || y1 <= y0 { return }
+        if x1 <= x0 || y1 <= y0 { return nil }
+        return (x0, y0, x1, y1)
+    }
+    func rect(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ c: RGB) {
+        guard let (x0, y0, x1, y1) = clip(x, y, rw, rh) else { return }
         let word = (UInt32(c.r) | (UInt32(c.g) << 8) | (UInt32(c.b) << 16) | 0xff00_0000).littleEndian
         let w = self.w
         px.withUnsafeMutableBytes { raw in
@@ -55,8 +60,7 @@ final class Canvas {
     }
     /// Darken a block (shadows).
     func mult(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ k: (Double, Double, Double) = (0.78, 0.82, 0.88)) {
-        let x0 = max(0, x), y0 = max(0, y), x1 = min(w, x + rw), y1 = min(h, y + rh)
-        if x1 <= x0 || y1 <= y0 { return }
+        guard let (x0, y0, x1, y1) = clip(x, y, rw, rh) else { return }
         let w = self.w
         // A channel has 256 values. For a large block the product is worked out once for each value and looked up after that.
         // Only when every factor is in 0...1: then no value can leave 0...255, so working out all 256 cannot stop on a value
