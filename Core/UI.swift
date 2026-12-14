@@ -1174,6 +1174,8 @@ final class App {
         image("map", 0, MAP_Y, Double(MAP_W), Double(MAP_H))
         drawIdle(g)
         let day = g.phase == .day
+        // the card is worked out once a frame, here; nothing below changes what cardSpec reads, so the labels, the lane
+        // counts and the message are all placed against this one
         let card = cardSpec(g)
         let cardAvoid: [(Double, Double, Double, Double)] = card.map { [($0.x, $0.y, $0.w, $0.h)] } ?? []
         // resource labels
@@ -1211,7 +1213,7 @@ final class App {
                 let px0 = min(SCREEN_W - safeR - 64, max(safeL + 2, x + (l.side == "E" ? 18 : l.side == "W" ? -52 : -19)))
                 let py0 = min(MAP_Y + Double(MAP_H) - 19, max(MAP_Y + 2, y + (l.side == "N" ? -15 : l.side == "S" ? 22 : 4)))
                 var px = px0, py = py0, found = false
-                var busy = reserved(g) + placedPills
+                var busy = reserved(g, card) + placedPills
                 for st in g.stones { let (sx, sy) = tileXY(st.c, st.r); busy.append((sx, sy - 8, 24, 34)) }      // never on a stone
                 search: for (dx, dy) in [(0.0, 0.0), (0, 20), (0, -20), (66, 0), (-66, 0), (0, 40), (0, -40), (66, 20), (-66, -20), (66, -20), (-66, 20), (132, 0), (-132, 0), (0, 60), (0, -60), (198, 0), (-198, 0), (132, 40), (-132, 40), (0, 80), (0, -80), (264, 0), (-264, 0), (198, 60), (-198, 60)] {
                     let cx = min(SCREEN_W - safeR - 64, max(safeL + 2, px0 + dx)), cy = min(MAP_Y + Double(MAP_H) - 19, max(MAP_Y + 2, py0 + dy))
@@ -1378,7 +1380,7 @@ final class App {
         }
         // lane counts go on last, over anything else on the map, and were placed clear of stones and panels
         if day && !dragging {
-            let tr = toastRect()
+            let tr = toastRect(card)
             for p in pills {
                 if let t = tr, p.0 < t.0 + t.2 && p.0 + 62 > t.0 && p.1 < t.1 + t.3 && p.1 + 17 > t.1 { continue }
                 rect(p.0, p.1, 62, 17, Ink.red, 1, r: 8.5)
@@ -1415,7 +1417,7 @@ final class App {
         }
         if day { drawDayBar(g); drawCoach(g) } else if g.phase == .dawn { drawDawnBar(g) } else { drawNightBar(g) }
         if let c = card { drawCard(g, c) }
-        drawToast()
+        drawToast(card)
         if dragging {
             // a stem from the finger to where the word will land, so the lift above the finger reads as intended
             if let c = dropAt {
@@ -1885,19 +1887,20 @@ final class App {
 
     /// Feedback and refusals: a short message over the top of the map that fades by itself.
     /// Where the message is showing, if one is.
-    private func toastRect() -> (Double, Double, Double, Double)? {
+    /// `card` is the play screen's card of this frame (drawPlay), which the message moves aside for.
+    private func toastRect(_ card: Card?) -> (Double, Double, Double, Double)? {
         let age = clock - toastAt
         if toast.isEmpty || age >= toastFor { return nil }
         let w = min(436, Double(toast.count) * 6.4 + 28)
         var x = (SCREEN_W - w) / 2
-        if screen == .play, let g = game, let c = cardSpec(g), c.y < 54 {
+        if let c = card, c.y < 54 {
             x = c.x > SCREEN_W / 2 ? min(x, c.x - 8 - w) : max(x, c.x + c.w + 8)
             x = max(safeL + 4, min(SCREEN_W - safeR - w - 4, x))
         }
         return (x, 26, w, 24)
     }
-    private func drawToast() {
-        guard let (x, _, w, _) = toastRect() else { return }
+    private func drawToast(_ card: Card?) {
+        guard let (x, _, w, _) = toastRect(card) else { return }
         let age = clock - toastAt
         let a = age > toastFor - 0.5 ? max(0, (toastFor - age) / 0.5) : 1
         rect(x, 26, w, 24, toastBad ? 0x5a1f1a : Ink.panel, 0.94 * a, r: 12)
@@ -1929,9 +1932,9 @@ final class App {
         return (safeL + 4, 4, Double(n) * 5.6 + 14, 16)
     }
     /// Parts of the map that the interface draws over, which labels on the map must keep clear of.
-    private func reserved(_ g: Game) -> [(Double, Double, Double, Double)] {
+    private func reserved(_ g: Game, _ card: Card?) -> [(Double, Double, Double, Double)] {
         var out = [titleRect(g), storesRect(g)]
-        if let c = cardSpec(g) { out.append((c.x, c.y, c.w, c.h)) }
+        if let c = card { out.append((c.x, c.y, c.w, c.h)) }
         out.append((SCREEN_W / 2 - 220, 24, 440, 28))                 // where messages appear
         if let r = freePanelRect(g) { out.append(r) }
         if let r = coachRect(g) { out.append(r) }
