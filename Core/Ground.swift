@@ -46,58 +46,70 @@ func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
 /// So a reader that only asks "is the distance below t" for t <= K + 1, or uses the value only when it is, sees no difference.
 /// When every pixel outside B starts at 0, (1) alone gives D' = D everywhere, since those pixels stay 0 in both.
 func chamferPasses(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ h: Int, x0: Int, x1: Int, y0: Int, y1: Int) {
-    let o: Float = 1, g: Float = 1.4142
     if x0 >= x1 || y0 >= y1 { return }
-    for y in y0..<y1 {
-        let p = d + y * w
-        if y == 0 {
-            for x in max(x0, 1)..<max(x1, max(x0, 1)) { p[x] = min(p[x], p[x - 1] + o) }
-            continue
-        }
-        let u = p - w
-        var x = x0
-        if x == 0 {
-            var v = min(p[0], u[0] + o)
-            if w > 1 { v = min(v, u[1] + g) }
-            p[0] = v; x = 1
-        }
-        let xe = min(x1, w - 1)
-        while x < xe {
-            var v = min(p[x], p[x - 1] + o)
-            v = min(v, u[x] + o); v = min(v, u[x - 1] + g); v = min(v, u[x + 1] + g)
-            p[x] = v; x += 1
-        }
-        if x < x1 {             // the last column: nothing above and to the right
-            var v = min(p[x], p[x - 1] + o)
-            v = min(v, u[x] + o); v = min(v, u[x - 1] + g)
-            p[x] = v
-        }
+    for y in y0..<y1 { chamferRowDown(d, w, y, x0, x1) }
+    for y in stride(from: y1 - 1, through: y0, by: -1) { chamferRowUp(d, w, h, y, x0, x1) }
+}
+/// The same over a region that is not a box: `spans[y / rowHeight]` lists the column spans (x0, x1), left to right and apart, that
+/// are visited in rows y. (1) to (3) above hold for any set B of pixels visited in the order of the passes.
+func chamferPasses(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ h: Int, spans: [[(Int, Int)]], rowHeight: Int) {
+    for y in 0..<h { for s in spans[y / rowHeight] { chamferRowDown(d, w, y, s.0, s.1) } }
+    for y in stride(from: h - 1, through: 0, by: -1) { for s in spans[y / rowHeight].reversed() { chamferRowUp(d, w, h, y, s.0, s.1) } }
+}
+/// First pass, columns x0..<x1 of row y, left to right: the neighbours to the left and above.
+@inline(__always) private func chamferRowDown(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ y: Int, _ x0: Int, _ x1: Int) {
+    let o: Float = 1, g: Float = 1.4142
+    let p = d + y * w
+    if y == 0 {
+        var x = max(x0, 1)
+        while x < x1 { p[x] = min(p[x], p[x - 1] + o); x += 1 }
+        return
     }
-    for y in stride(from: y1 - 1, through: y0, by: -1) {
-        let p = d + y * w
-        if y == h - 1 {
-            var x = min(x1 - 1, w - 2)
-            while x >= x0 { p[x] = min(p[x], p[x + 1] + o); x -= 1 }
-            continue
-        }
-        let b = p + w
-        var x = x1 - 1
-        if x == w - 1 {
-            var v = min(p[x], b[x] + o)
-            if x > 0 { v = min(v, b[x - 1] + g) }
-            p[x] = v; x -= 1
-        }
-        let xs = max(x0, 1)
-        while x >= xs {
-            var v = min(p[x], p[x + 1] + o)
-            v = min(v, b[x] + o); v = min(v, b[x + 1] + g); v = min(v, b[x - 1] + g)
-            p[x] = v; x -= 1
-        }
-        if x >= x0 {            // the first column: nothing below and to the left
-            var v = min(p[0], p[1] + o)
-            v = min(v, b[0] + o); v = min(v, b[1] + g)
-            p[0] = v
-        }
+    let u = p - w
+    var x = x0
+    if x == 0 {                 // the first column: nothing to the left
+        var v = min(p[0], u[0] + o)
+        if w > 1 { v = min(v, u[1] + g) }
+        p[0] = v; x = 1
+    }
+    let xe = min(x1, w - 1)
+    while x < xe {
+        var v = min(p[x], p[x - 1] + o)
+        v = min(v, u[x] + o); v = min(v, u[x - 1] + g); v = min(v, u[x + 1] + g)
+        p[x] = v; x += 1
+    }
+    if x < x1 {                 // the last column: nothing above and to the right
+        var v = min(p[x], p[x - 1] + o)
+        v = min(v, u[x] + o); v = min(v, u[x - 1] + g)
+        p[x] = v
+    }
+}
+/// Second pass, columns x0..<x1 of row y, right to left: the neighbours to the right and below.
+@inline(__always) private func chamferRowUp(_ d: UnsafeMutablePointer<Float>, _ w: Int, _ h: Int, _ y: Int, _ x0: Int, _ x1: Int) {
+    let o: Float = 1, g: Float = 1.4142
+    let p = d + y * w
+    if y == h - 1 {
+        var x = min(x1 - 1, w - 2)
+        while x >= x0 { p[x] = min(p[x], p[x + 1] + o); x -= 1 }
+        return
+    }
+    let b = p + w
+    var x = x1 - 1
+    if x == w - 1 {             // the last column: nothing to the right
+        var v = min(p[x], b[x] + o)
+        if x > 0 { v = min(v, b[x - 1] + g) }
+        p[x] = v; x -= 1
+    }
+    let xs = max(x0, 1)
+    while x >= xs {
+        var v = min(p[x], p[x + 1] + o)
+        v = min(v, b[x] + o); v = min(v, b[x + 1] + g); v = min(v, b[x - 1] + g)
+        p[x] = v; x -= 1
+    }
+    if x >= x0 {                // the first column: nothing below and to the left
+        var v = min(p[0], p[1] + o)
+        v = min(v, b[0] + o); v = min(v, b[1] + g)
+        p[0] = v
     }
 }
 
@@ -365,80 +377,137 @@ func shadeWord(_ p: UInt32, _ k: Double) -> UInt32 { return pixelWord(RGB(Int(p 
 }
 
 /// Rock outcrops and ink seeps, shaped from how deep each pixel sits inside its patch so they read as masses, not tiles.
-@discardableResult func paintMasses(_ cv: Canvas, _ isl: Island) -> [Bool] {
-    let W = MAP_W, H = MAP_H, T = TILE
-    func tile(_ x: Int, _ y: Int) -> Character { return isl.at((x - MAP_X0) >= 0 ? (x - MAP_X0) / T : -1, y / T) }
-    var notRock = [Bool](repeating: true, count: W * H), notInk = notRock
-    var anyRock = false, anyInk = false
-    for y in 0..<H { for x in 0..<W {
-        let ch = tile(x, y)
-        if ch == "#" { notRock[y * W + x] = false; anyRock = true }
-        if ch == "o" { notInk[y * W + x] = false; anyInk = true }
-    } }
-    if anyInk {
-        let d = distanceField(W, H, notInk)
-        let ink = RGB(0x171b27), rim = RGB(0x262d3f), sheen = RGB(0x3a4763), glint = RGB(0x5d6f8f), stain = RGB(0x4f5a45)
-        for y in 0..<H { for x in 0..<W {
-            let i = y * W + x, wear = 2.0 + 3.0 * smoothNoise(x, y, 9, 71)
-            let dd = Double(d[i])
-            if dd <= 0 { continue }
-            if dd < wear { if dd > wear - 2.2 { cv.set(x, y, stain) }; continue }
-            let inn = dd - wear
-            var c = inn < 1.6 ? rim : ink
-            // slow oily bands across the surface
-            let band = smoothNoise(x + Int(4 * smoothNoise(x, y, 13, 72)), y * 2, 10, 73)
-            if inn > 3 && band > 0.7 { c = sheen }
-            if inn > 4 && band > 0.83 && hash2(x / 3, y, 74) > 0.55 { c = glint }
-            cv.set(x, y, c)
-        } }
+/// `cv` must be MAP_W x MAP_H.
+@discardableResult func paintMasses(_ cv: Canvas, _ isl: Island) -> [Bool] { return paintMasses(cv, TileCodes(isl)) }
+
+/// Both masses are painted only inside the box round their tiles. A pixel's depth in its patch is its distance to the nearest
+/// pixel outside the patch: outside the box every pixel is outside the patch (distance 0, nothing painted, not rock), and
+/// passes over the box give the distances inside it exactly (chamferPasses: every pixel outside the box starts at 0).
+@discardableResult func paintMasses(_ cv: Canvas, _ tiles: TileCodes) -> [Bool] {
+    let W = MAP_W, H = MAP_H, T = TILE, N = W * H
+    precondition(cv.w == W && cv.h == H && cv.px.count == N * 4, "paintMasses paints a MAP_W x MAP_H picture")
+    /// The pixel box round the tiles of one kind, or nil when there are none.
+    func box(_ code: UInt8) -> (x0: Int, x1: Int, y0: Int, y1: Int)? {
+        var c0 = COLS, c1 = -1, r0 = ROWS, r1 = -1
+        for r in 0..<ROWS { for c in 0..<COLS where tiles.grid[r * COLS + c] == code { c0 = min(c0, c); c1 = max(c1, c); r0 = min(r0, r); r1 = max(r1, r) } }
+        return c1 < 0 ? nil : (MAP_X0 + c0 * T, MAP_X0 + (c1 + 1) * T, r0 * T, (r1 + 1) * T)
     }
-    var rock = [Bool](repeating: false, count: W * H)
-    if anyRock {
-        let d = distanceField(W, H, notRock)
-        for y in 0..<H { for x in 0..<W {
-            let i = y * W + x
-            if d[i] > Float(1.0 + 3.2 * smoothNoise(x, y, 8, 81)) { rock[i] = true }
-        } }
-        let hi = RGB(0xa9b3b1), lt = RGB(0x8793a0), md = RGB(0x6a7888), dk = RGB(0x4b596c), dd = RGB(0x333f52), out = RGB(0x1f2937)
-        let faceH = 8
-        for x in 0..<W {
-            for y in 0..<H where rock[y * W + x] {
-                let i = y * W + x
-                var below = 0
-                while below < faceH && y + below + 1 < H && rock[i + (below + 1) * W] { below += 1 }
-                let edge = (x > 0 && !rock[i - 1]) || (x < W - 1 && !rock[i + 1]) || (y > 0 && !rock[i - W]) || (y < H - 1 && !rock[i + W])
-                var c: RGB
-                if edge { c = out }
-                else if below < faceH {
-                    // the south face: dark, with a few lighter seams
-                    c = below < 2 ? dd : (hash2(x / 3, 0, 82) > 0.72 ? md : dk)
-                } else {
-                    // the top: broad facets, lightest toward the north-west
-                    // the top is broken into plates: each has one tone, and the cracks between them are dark on the
-                    // side away from the light and bright on the side toward it
-                    func plate(_ px: Int, _ py: Int) -> Int {
-                        var best = 1e9, id = 0
-                        let gx = px / 14, gy = py / 12
-                        for a in -1...1 { for b in -1...1 {
-                            let sx = Double((gx + a) * 14) + hash2(gx + a, gy + b, 85) * 14, sy = Double((gy + b) * 12) + hash2(gx + a, gy + b, 86) * 12
-                            let dq = (sx - Double(px)) * (sx - Double(px)) + (sy - Double(py)) * (sy - Double(py))
-                            if dq < best { best = dq; id = (gx + a) * 131 + (gy + b) * 17 }
-                        } }
-                        return id
-                    }
-                    let me = plate(x, y)
-                    let tone = hash2(me, 0, 87)
-                    c = tone > 0.7 ? md : tone < 0.25 ? hi : lt
-                    if plate(x + 1, y) != me || plate(x, y + 1) != me { c = c == md ? dk : md }
-                    if (x > 1 && !rock[i - 2]) || (y > 1 && !rock[i - 2 * W]) { c = hi }                 // toward the light
-                    else if x < W - 2 && !rock[i + 2] { c = dk }                                          // away from it
-                    if below == faceH && y + faceH + 1 < H && !rock[i + (faceH + 1) * W] { c = hi }     // the lip catches the light
+    /// The distance from every pixel of the box to the nearest pixel not on a `code` tile; valid inside the box and one pixel round it.
+    func depthInPatch(_ code: UInt8, _ b: (x0: Int, x1: Int, y0: Int, y1: Int), _ d: UnsafeMutablePointer<Float>) {
+        tiles.rows.withUnsafeBufferPointer { codes in
+            for y in max(0, b.y0 - 1)..<min(H, b.y1 + 1) {
+                let row = codes.baseAddress! + (y / T) * W
+                for x in max(0, b.x0 - 1)..<min(W, b.x1 + 1) { d[y * W + x] = row[x] == code ? 9999 : 0 }
+            }
+        }
+        chamferPasses(d, W, H, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1)
+    }
+    let d = UnsafeMutablePointer<Float>.allocate(capacity: N)
+    defer { d.deallocate() }
+
+    if let b = box(TileCode.tar) {
+        depthInPatch(TileCode.tar, b, d)
+        let ink = pixelWord(RGB(0x171b27)), rim = pixelWord(RGB(0x262d3f)), sheen = pixelWord(RGB(0x3a4763)), glint = pixelWord(RGB(0x5d6f8f)), stain = pixelWord(RGB(0x4f5a45))
+        // the oily bands read the noise up to 3 pixels to the right of the pixel
+        let bandW = b.x1 + 4
+        var n9 = NoiseRows(9, 71, b.x0, b.x1), n13 = NoiseRows(13, 72, b.x0, b.x1), n10 = NoiseRows(10, 73, b.x0, bandW)
+        defer { n9.free(); n13.free(); n10.free() }
+        cv.px.withUnsafeMutableBytes { raw in
+            let pix = raw.baseAddress!
+            for y in b.y0..<b.y1 {
+                n9.setRow(y); n13.setRow(y); n10.setRow(y * 2)
+                for x in b.x0..<b.x1 {
+                    let i = y * W + x, dd = Double(d[i])
+                    if dd <= 0 { continue }
+                    let wear = 2.0 + 3.0 * n9.value(x)
+                    if dd < wear { if dd > wear - 2.2 { storePixel(pix, i, stain) }; continue }
+                    let inn = dd - wear
+                    var c = inn < 1.6 ? rim : ink
+                    // slow oily bands across the surface
+                    let bx = x + Int(4 * n13.value(x))
+                    let band = bx < bandW ? n10.value(bx) : smoothNoise(bx, y * 2, 10, 73)
+                    if inn > 3 && band > 0.7 { c = sheen }
+                    if inn > 4 && band > 0.83 && hash2(x / 3, y, 74) > 0.55 { c = glint }
+                    storePixel(pix, i, c)
                 }
-                cv.set(x, y, c)
             }
         }
     }
-    return rock
+    var rockMask = [Bool](repeating: false, count: N)
+    guard let b = box(TileCode.rock) else { return rockMask }
+    depthInPatch(TileCode.rock, b, d)
+    let hi = pixelWord(RGB(0xa9b3b1)), lt = pixelWord(RGB(0x8793a0)), md = pixelWord(RGB(0x6a7888)), dk = pixelWord(RGB(0x4b596c)), dd = pixelWord(RGB(0x333f52)), out = pixelWord(RGB(0x1f2937))
+    let faceH = 8
+    // The top is broken into plates, one seed in every 14 x 12 cell: a pixel belongs to the nearest seed of the nine cells round
+    // it. The seeds of the cells the box can reach are worked out once, and a pixel's plate once (it is asked for by the pixel
+    // itself, by the pixel to its left and by the pixel above).
+    let cx0 = b.x0 / 14 - 1, cxn = b.x1 / 14 + 1 - cx0 + 1, cy0 = b.y0 / 12 - 1, cyn = b.y1 / 12 + 1 - cy0 + 1
+    let seedX = UnsafeMutablePointer<Double>.allocate(capacity: cxn * cyn), seedY = UnsafeMutablePointer<Double>.allocate(capacity: cxn * cyn)
+    let bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1
+    let plates = UnsafeMutablePointer<Int>.allocate(capacity: bw * bh)       // Int.min: not worked out yet
+    let below = UnsafeMutablePointer<Int>.allocate(capacity: W)              // per column: rock pixels in a row just below
+    defer { seedX.deallocate(); seedY.deallocate(); plates.deallocate(); below.deallocate() }
+    for cy in 0..<cyn { for cx in 0..<cxn {
+        let gx = cx0 + cx, gy = cy0 + cy
+        seedX[cy * cxn + cx] = Double(gx * 14) + hash2(gx, gy, 85) * 14; seedY[cy * cxn + cx] = Double(gy * 12) + hash2(gx, gy, 86) * 12
+    } }
+    plates.initialize(repeating: Int.min, count: bw * bh)
+    below.initialize(repeating: 0, count: W)
+    func plate(_ px: Int, _ py: Int) -> Int {
+        let slot = (py - b.y0) * bw + (px - b.x0)
+        if plates[slot] != Int.min { return plates[slot] }
+        var best = 1e9, id = 0
+        let gx = px / 14, gy = py / 12
+        for da in -1...1 { for db in -1...1 {
+            let cell = (gy + db - cy0) * cxn + (gx + da - cx0)
+            let sx = seedX[cell], sy = seedY[cell]
+            let dq = (sx - Double(px)) * (sx - Double(px)) + (sy - Double(py)) * (sy - Double(py))
+            if dq < best { best = dq; id = (gx + da) * 131 + (gy + db) * 17 }
+        } }
+        plates[slot] = id
+        return id
+    }
+    var n8 = NoiseRows(8, 81, b.x0, b.x1)
+    defer { n8.free() }
+    rockMask.withUnsafeMutableBufferPointer { rock in
+        for y in b.y0..<b.y1 {
+            n8.setRow(y)
+            for x in b.x0..<b.x1 where d[y * W + x] > Float(1.0 + 3.2 * n8.value(x)) { rock[y * W + x] = true }
+        }
+        cv.px.withUnsafeMutableBytes { raw in
+            let pix = raw.baseAddress!
+            // bottom row first, so that each column knows how much rock lies just below (a pixel's colour depends on the mask
+            // and on where it is, not on the order the pixels are painted in)
+            for y in stride(from: b.y1 - 1, through: b.y0, by: -1) {
+                for x in b.x0..<b.x1 {
+                    let i = y * W + x
+                    if !rock[i] { below[x] = 0; continue }
+                    let under = below[x]
+                    below[x] = under + 1
+                    let edge = (x > 0 && !rock[i - 1]) || (x < W - 1 && !rock[i + 1]) || (y > 0 && !rock[i - W]) || (y < H - 1 && !rock[i + W])
+                    var c: UInt32
+                    if edge { c = out }
+                    else if under < faceH {
+                        // the south face: dark, with a few lighter seams
+                        c = under < 2 ? dd : (hash2(x / 3, 0, 82) > 0.72 ? md : dk)
+                    } else {
+                        // the top: each plate has one tone, and the cracks between them are dark on the side away from the
+                        // light and bright on the side toward it
+                        let me = plate(x, y)
+                        let tone = hash2(me, 0, 87)
+                        c = tone > 0.7 ? md : tone < 0.25 ? hi : lt
+                        if plate(x + 1, y) != me || plate(x, y + 1) != me { c = c == md ? dk : md }
+                        if (x > 1 && !rock[i - 2]) || (y > 1 && !rock[i - 2 * W]) { c = hi }                 // toward the light
+                        else if x < W - 2 && !rock[i + 2] { c = dk }                                          // away from it
+                        // the lip catches the light: exactly faceH rock pixels below, then one inside the picture that is not rock
+                        if under == faceH && y + faceH + 1 < H { c = hi }
+                    }
+                    storePixel(pix, i, c)
+                }
+            }
+        }
+    }
+    return rockMask
 }
 
 /// One light for the whole island: low, from the north-west. Whatever stands higher throws its shadow to the south-east,
