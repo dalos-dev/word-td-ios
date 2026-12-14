@@ -271,8 +271,8 @@ final class Strand {
             mine.append((Int(pixelOf[i]), colour(i, kept: true)))
         }
         let water = Strand.water.map { Strand.pixelWord($0.r, $0.g, $0.b) }
-        cv.px.withUnsafeMutableBytes { raw in
-            let px = raw.bindMemory(to: UInt32.self)
+        // the same bytes seen two ways: `raw` byte by byte, `px` a whole pixel at a time (rebound only inside the closure)
+        cv.px.withUnsafeMutableBufferPointer { bytes in let raw = UnsafeMutableRawBufferPointer(bytes); bytes.withMemoryRebound(to: UInt32.self) { px in
             px.initialize(repeating: Strand.pixelWord(0x3a, 0x59, 0x67))
             pixelOf.withUnsafeBufferPointer { pixelOf in
                 tiers.withUnsafeBufferPointer { tiers in
@@ -306,7 +306,7 @@ final class Strand {
             disc(cx - r0 + 3, cy - r0 + 3, cx + r0 - 4, cy + r0 - 4, RGB(139, 145, 99))
             disc(cx - r0 + 6, cy - r0 + 5, cx + r0 - 9, cy + r0 - 10, RGB(151, 158, 108))
             disc(cx - 8, cy + 3, cx + 9, cy + 10, RGB(89, 103, 119))
-        }
+        } }
         // and its light
         let cx = Strand.CX, cy = Strand.CY
         for j in 0..<20 {
@@ -350,9 +350,8 @@ final class Strand {
         let sea = Strand.pixelWord(0x3a, 0x59, 0x67)
         let shown = Strand.scratch(1 + 2 * runs, sea)
         defer { shown.deallocate() }
-        out.px.withUnsafeMutableBytes { raw in
+        out.px.withUnsafeMutableBufferPointer { bytes in bytes.withMemoryRebound(to: UInt32.self) { px in     // whole pixels, rebound only inside the closure
             cv.px.withUnsafeBytes { src in
-                let px = raw.bindMemory(to: UInt32.self)
                 var shownRow = -1, lastRow = -1, lastRowEdge = false
                 for y in 0..<h {
                     let fy = y0 + Double(y) / zoom
@@ -378,7 +377,7 @@ final class Strand {
                     lastRow = iy; lastRowEdge = rowEdge
                 }
             }
-        }
+        } }
         return out
     }
 
