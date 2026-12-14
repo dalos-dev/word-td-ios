@@ -23,7 +23,7 @@ final class Strand {
         return b
     }
     /// Scratch space whose every entry the caller writes before reading it.
-    private static func scratch<T>(_ count: Int, of: T.Type) -> UnsafeMutableBufferPointer<T> {
+    private static func scratch<T>(_ count: Int, of _: T.Type) -> UnsafeMutableBufferPointer<T> {
         return UnsafeMutableBufferPointer<T>.allocate(capacity: count)
     }
 
