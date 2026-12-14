@@ -4,6 +4,7 @@ if args.contains("test") { runTests() }
 if args.contains("stress") { stress() }
 if args.contains("bots") { playtests() }
 if args.contains("analyze") { analyze() }
+if let i = args.firstIndex(of: "erasures"), args.count > i + 1 { erasureSheet(args[i + 1]) }
 if let i = args.firstIndex(of: "trace"), args.count > i + 1 { if args.count > i + 2, let v = Double(args[i + 2]) { HP_G = v }; trace(args[i + 1]) }
 if let i = args.firstIndex(of: "fuzz"), args.count > i + 1 { fuzz(Int(args[i + 1]) ?? 1000) }
 if let i = args.firstIndex(of: "ui"), args.count > i + 2 { uiRun(args[i + 1], word: args[i + 2]) }

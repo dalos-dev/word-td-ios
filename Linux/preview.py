@@ -15,7 +15,7 @@ for(const c of fr.cmds){
  else if(c.k==1){g.strokeStyle=col(c.c,c.a);g.lineWidth=c.lw;rr(c.x+.5,c.y+.5,c.w-1,c.h-1,c.r);g.stroke()}
  else if(c.k==2){let z=c.z;const fam=c.f==1?'Besley, serif':'Atkinson, sans-serif';g.font=`${c.wt} ${z}px ${fam}`;while(g.measureText(c.s).width>c.w&&z>5){z-=.5;g.font=`${c.wt} ${z}px ${fam}`}
    g.fillStyle=col(c.c,c.a);g.textBaseline='middle';g.textAlign=['left','center','right'][c.al];g.fillText(c.s,c.al==0?c.x:c.al==1?c.x+c.w/2:c.x+c.w,c.y+c.h/2+z*0.04)}
- else if(c.k==3){g.drawImage(imgs[c.s],c.x,c.y,c.w,c.h)}
+ else if(c.k==3){g.globalAlpha=c.a;g.drawImage(imgs[c.s],c.x,c.y,c.w,c.h);g.globalAlpha=1}
  else if(c.k==4){g.strokeStyle=col(c.c,c.a);g.lineWidth=c.lw;g.setLineDash(c.d>0?[c.d,c.d]:[]);g.beginPath();g.moveTo(c.x,c.y);g.lineTo(c.w,c.h);g.stroke();g.setLineDash([])}
 }}'''
 FONT = ''.join("@font-face{font-family:%s;font-weight:%d;src:url(file:///home/claude/ios/app/Resources/Fonts/%s.ttf)}" % f for f in (('Atkinson',500,'AtkinsonHyperlegible-Regular'),('Atkinson',700,'AtkinsonHyperlegible-Bold'),('Atkinson',800,'AtkinsonHyperlegible-Bold'),('Besley',500,'Besley-Medium'),('Besley',700,'Besley-ExtraBold'),('Besley',800,'Besley-ExtraBold')))

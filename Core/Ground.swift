@@ -39,7 +39,7 @@ func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
 
 /// Sea, shore, sand, grass and river, painted pixel by pixel from how far each pixel lies from the water:
 /// a coast that wanders instead of following the grid, depth bands in the sea, a low cliff where land faces south.
-func paintGround(_ cv: Canvas, _ isl: Island) {
+@discardableResult func paintGround(_ cv: Canvas, _ isl: Island) -> [UInt8] {
     let W = MAP_W, H = MAP_H, T = TILE
     func tile(_ x: Int, _ y: Int) -> Character {
         let c = (x - MAP_X0) >= 0 ? (x - MAP_X0) / T : -1, r = y / T
@@ -143,10 +143,11 @@ func paintGround(_ cv: Canvas, _ isl: Island) {
         for j in 0..<len { cv.set(x + j, y, c) }
         if len > 5 { cv.set(x + 1, y + 1, mid); cv.set(x + 2, y + 1, mid) }
     }
+    return kind
 }
 
 /// Rock outcrops and ink seeps, shaped from how deep each pixel sits inside its patch so they read as masses, not tiles.
-func paintMasses(_ cv: Canvas, _ isl: Island) {
+@discardableResult func paintMasses(_ cv: Canvas, _ isl: Island) -> [Bool] {
     let W = MAP_W, H = MAP_H, T = TILE
     func tile(_ x: Int, _ y: Int) -> Character { return isl.at((x - MAP_X0) >= 0 ? (x - MAP_X0) / T : -1, y / T) }
     var notRock = [Bool](repeating: true, count: W * H), notInk = notRock
@@ -173,9 +174,9 @@ func paintMasses(_ cv: Canvas, _ isl: Island) {
             cv.set(x, y, c)
         } }
     }
+    var rock = [Bool](repeating: false, count: W * H)
     if anyRock {
         let d = distanceField(W, H, notRock)
-        var rock = [Bool](repeating: false, count: W * H)
         for y in 0..<H { for x in 0..<W {
             let i = y * W + x
             if d[i] > Float(1.0 + 3.2 * smoothNoise(x, y, 8, 81)) { rock[i] = true }
@@ -197,16 +198,50 @@ func paintMasses(_ cv: Canvas, _ isl: Island) {
                     // the top: broad facets, lightest toward the north-west
                     let f = smoothNoise(x + y / 2, y, 9, 83) * 0.7 + smoothNoise(x, y, 4, 84) * 0.3
                     c = f > 0.62 ? hi : f > 0.42 ? lt : md
+                    if (x > 1 && !rock[i - 2]) || (y > 1 && !rock[i - 2 * W]) { c = hi }                 // toward the light
+                    else if x < W - 2 && !rock[i + 2] { c = dk }                                          // away from it
                     if below == faceH && y + faceH + 1 < H && !rock[i + (faceH + 1) * W] { c = hi }     // the lip catches the light
                 }
                 cv.set(x, y, c)
             }
         }
-        // a soft shadow thrown south-east
-        for y in 0..<H { for x in 0..<W where !rock[y * W + x] {
-            var sh = false
-            for k in 1...5 where x - k >= 0 && y - k / 2 >= 0 && rock[(y - k / 2) * W + x - k] { sh = true }
-            if sh && tile(x, y) != "#" { cv.set(x, y, cv.get(x, y).shade(0.8)) }
-        } }
     }
+    return rock
+}
+
+/// One light for the whole island: low, from the north-west. Whatever stands higher throws its shadow to the south-east,
+/// in one shadow colour, and the ground warms toward the light and cools away from it.
+let SHADOW_K = (0.72, 0.77, 0.90)
+func lightIsland(_ cv: Canvas, _ isl: Island, kind: [UInt8], rock: [Bool]) {
+    let W = MAP_W, H = MAP_H, T = TILE
+    var hgt = [Int8](repeating: 0, count: W * H)
+    for i in 0..<(W * H) { hgt[i] = kind[i] == 0 ? (rock[i] ? 11 : 3) : 0 }
+    // pines: their crowns stand tallest
+    for r in 0..<ROWS { for c in 0..<COLS where isl.at(c, r) == "T" {
+        let x0 = MAP_X0 + c * T, y0 = r * T
+        for (cx, cy, rad) in [(x0 + 8, y0 + 4, 5), (x0 + 19, y0 + 11, 6)] {
+            for dy in -rad...rad { for dx in -rad...rad where dx * dx + dy * dy <= rad * rad {
+                let x = cx + dx, y = cy + dy
+                if x >= 0 && y >= 0 && x < W && y < H { hgt[y * W + x] = 13 }
+            } }
+        }
+    } }
+    for y in 0..<H { for x in 0..<W {
+        let i = y * W + x, h = Int(hgt[i])
+        if h >= 11 { continue }
+        var dark = false
+        var k = 1
+        while k <= 11 && !dark {
+            let qx = x - k, qy = y - (k + 1) / 2
+            if qx < 0 || qy < 0 { break }
+            if Int(hgt[qy * W + qx]) - h >= k { dark = true }
+            k += 1
+        }
+        if dark { cv.mult(x, y, 1, 1, SHADOW_K) }
+    } }
+    // warm toward the light, cool away from it
+    for y in 0..<H { for x in 0..<W {
+        let u = (Double(x) / Double(W) + Double(y) / Double(H)) / 2
+        cv.mult(x, y, 1, 1, (min(1.0, 1.06 - 0.16 * u) , min(1.0, 1.05 - 0.13 * u), min(1.0, 1.0 - 0.04 * u)))
+    } }
 }

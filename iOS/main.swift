@@ -221,7 +221,7 @@ final class GameView: UIView {
                 let x: CGFloat = c.align == 0 ? r.minX : c.align == 1 ? r.midX - m.width / 2 : r.maxX - m.width
                 text.draw(at: CGPoint(x: x, y: r.midY - m.height / 2), withAttributes: attrs)
             case .image:
-                if let img = picture(c.s) { img.draw(in: r) }
+                if let img = picture(c.s) { if c.alpha < 0.999 { img.draw(in: r, blendMode: .normal, alpha: CGFloat(c.alpha)) } else { img.draw(in: r) } }
             case .line:
                 g.setStrokeColor(uiColor(c.color, c.alpha).cgColor)
                 g.setLineWidth(CGFloat(c.lw))

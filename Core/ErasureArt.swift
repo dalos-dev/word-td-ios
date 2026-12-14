@@ -6,68 +6,58 @@ import Foundation
 func erasureSize(_ kind: Int) -> Int { return kind == 3 ? 36 : 28 }
 
 func renderErasure(_ kind: Int) -> Canvas {
+    // Each is a place where the chart has been worn back to bare paper: pale, lit from the north-west like everything
+    // else, with a thin shadow under its south-east edge so it sits on the island and does not float over it.
     let n = erasureSize(kind)
     let cv = Canvas(clear: n, n)
     let c = Double(n) / 2
-    let ci = n / 2
-    let ink = RGB(0x16202e), paper = RGB(0xf4eedc), shade = RGB(0xcfc7ad)
-    func blob(_ r: Double, _ wob: Double, _ lobes: Double, _ ph: Double, _ fill: RGB, ox: Double = 0, oy: Double = 0) {
+    let paper = RGB(0xf2ecda), lit = RGB(0xfffaf0), shade = RGB(0xcfc6ad), deep = RGB(0xa99f86), rim = RGB(0x4a4638), drop = RGB(0x2a3140)
+    var m = [Bool](repeating: false, count: n * n)
+    func on(_ x: Int, _ y: Int) -> Bool { return x >= 0 && y >= 0 && x < n && y < n && m[y * n + x] }
+    func mark(_ x: Int, _ y: Int) { if x >= 0 && y >= 0 && x < n && y < n { m[y * n + x] = true } }
+    func blob(_ r: Double, _ wob: Double, _ lobes: Double, _ ph: Double, ox: Double = 0, oy: Double = 0, sx: Double = 1, sy: Double = 1) {
         for y in 0..<n { for x in 0..<n {
-            let dx = Double(x) + 0.5 - c - ox, dy = Double(y) + 0.5 - c - oy
+            let dx = (Double(x) + 0.5 - c - ox) / sx, dy = (Double(y) + 0.5 - c - oy) / sy
             let a = atan2(dy, dx), d = (dx * dx + dy * dy).squareRoot()
-            let rr = r + wob * sin(a * lobes + ph) + wob * 0.5 * cos(a * (lobes + 2) - ph)
-            if d <= rr { cv.set(x, y, fill) }
+            if d <= r + wob * sin(a * lobes + ph) + wob * 0.5 * cos(a * (lobes + 2) - ph) { mark(x, y) }
         } }
     }
-    switch kind {
-    case 1:     // blot: a spreading pool of ink with a bare eye in it
-        blob(11.5, 1.7, 5, 1.0, ink)
-        blob(9.5, 1.7, 5, 1.0, RGB(0x232d44))
-        for (x, y) in [(-5, -6), (-6, -4), (-4, -7), (-7, -2)] { cv.set(ci + x, ci + y, RGB(0x4a5c86)) }
-        for (x, y) in [(10, -9), (-11, 7), (9, 10)] { cv.rect(ci + x, ci + y, 2, 2, ink) }
-        blob(3.4, 0.5, 3, 0, paper); cv.rect(ci - 1, ci - 1, 2, 2, ink)
-    case 2:     // scratch: one quick stroke
-        for t in 0..<16 { cv.rect(5 + t - 2, 22 - t - 2, 5, 5, ink) }
-        for t in 1..<15 { cv.rect(5 + t - 1, 22 - t - 1, 3, 3, paper) }
-        for t in 3..<13 { cv.set(5 + t, 22 - t, shade) }
-    case 3:     // the Deletion: a ragged hole with nothing behind it
-        blob(16.5, 2.0, 9, 0.7, ink)
-        blob(13.5, 2.0, 9, 0.7, paper)
-        blob(12.0, 1.4, 7, 0.2, shade)
-        blob(9.5, 1.2, 5, 0.2, ink)
-        blob(7.5, 1.0, 5, 0.2, RGB(0x070a10))
-        blob(2.6, 0, 1, 0, paper); cv.rect(ci - 1, ci - 1, 2, 2, ink)
-        for (x, y) in [(-10, -11), (11, -9), (-12, 8), (9, 11)] { cv.rect(ci + x, ci + y, 2, 2, paper) }
-    case 4:     // seep: damp that spreads back as fast as it dries
-        cv.rect(ci - 6, ci + 5, 4, 7, ink); cv.rect(ci + 3, ci + 6, 4, 5, ink)
-        blob(9.0, 1.0, 4, 2.0, ink)
-        blob(7.0, 1.0, 4, 2.0, RGB(0x9fc4d2))
-        cv.rect(ci - 5, ci + 5, 2, 5, RGB(0x9fc4d2)); cv.rect(ci + 4, ci + 6, 2, 3, RGB(0x9fc4d2))
-        blob(3.8, 0.6, 3, 1.0, RGB(0xdff0f5)); cv.rect(ci - 1, ci - 1, 2, 2, ink)
-    case 5:     // tear: already coming apart down the middle
-        blob(9.0, 1.4, 4, 0.3, ink)
-        blob(7.0, 1.4, 4, 0.3, paper)
-        for y in -8...8 { let x = [0, 1, 2, 1, 0, -1, -2, -1][(y + 8) % 8]; cv.rect(ci + x - 1, ci + y, 2, 1, ink) }
-        for (x, y) in [(-4, -2), (4, 3)] { cv.rect(ci + x, ci + y, 2, 1, shade) }
-    case 6:     // crease: paper folded thick
-        cv.rect(ci - 9, ci - 9, 18, 18, ink)
-        cv.rect(ci - 7, ci - 7, 14, 14, paper)
-        for y in -7..<7 { for x in -7..<7 where x + y > 0 { cv.set(ci + x, ci + y, shade) } }
-        for i in -7..<7 { cv.set(ci + i, ci - i, ink); cv.set(ci + i, ci - i - 1, RGB(0xfffaf0)) }
-        cv.rect(ci + 3, ci + 3, 4, 4, ink); cv.rect(ci + 4, ci + 4, 2, 2, RGB(0xb0a88e))
-    case 7:     // burr: nothing gets a grip on it
-        for k in 0..<8 {
-            let a = Double(k) * Double.pi / 4 + 0.39
-            for r in 5...11 { cv.rect(ci + Int((cos(a) * Double(r)).rounded()) - 1, ci + Int((sin(a) * Double(r)).rounded()) - 1, 2, 2, ink) }
-            cv.set(ci + Int((cos(a) * 10).rounded()), ci + Int((sin(a) * 10).rounded()), paper)
-        }
-        blob(7.0, 0.5, 4, 0, ink)
-        blob(5.0, 0.5, 4, 0, paper); cv.rect(ci - 1, ci - 1, 2, 2, ink)
-    default:    // smudge: the plain kind, a thumb dragged across the page
-        blob(8.0, 1.2, 3, 0.4, ink)
-        blob(6.0, 1.2, 3, 0.4, paper)
-        cv.rect(ci - 4, ci - 3, 7, 1, shade); cv.rect(ci - 2, ci + 2, 6, 1, shade)
-        cv.rect(ci - 1, ci - 1, 2, 2, ink)
+    func bar(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ w: Int) {
+        let steps = max(abs(x1 - x0), abs(y1 - y0))
+        for i in 0...steps { let x = x0 + (x1 - x0) * i / max(1, steps), y = y0 + (y1 - y0) * i / max(1, steps); for a in 0..<w { for b in 0..<w { mark(x + a, y + b) } } }
     }
+    var marks: [(Int, Int, RGB)] = []          // what is drawn inside the shape, over the shading
+    switch kind {
+    case 1:     // blot: heavy and round, ringed like a dried stain
+        blob(10.5, 1.2, 5, 1.0)
+        for y in 0..<n { for x in 0..<n { let d = ((Double(x) - c + 0.5) * (Double(x) - c + 0.5) + (Double(y) - c + 0.5) * (Double(y) - c + 0.5)).squareRoot(); if abs(d - 6.5) < 0.6 || abs(d - 3) < 0.55 { marks.append((x, y, shade)) } } }
+    case 2:     // scratch: three quick cuts
+        bar(6, 18, 15, 5, 2); bar(10, 21, 19, 8, 2); bar(15, 22, 22, 12, 2)
+    case 3:     // the Deletion: a struck-out block, far larger than the rest
+        for y in 7..<29 { for x in 4..<32 where !((x < 6 || x > 29) && (y < 9 || y > 26)) && hash2(x, y, 7) > (x < 6 || x > 29 || y < 9 || y > 26 ? 0.3 : 0) { mark(x, y) } }
+        for x in 2..<34 { for t in 0..<3 { marks.append((x, 16 + t, rim)) }; mark(x, 16); mark(x, 17); mark(x, 18) }
+        for x in 8..<28 where x % 5 != 0 { marks.append((x, 11, shade)); marks.append((x, 23, shade)) }
+    case 4:     // seep: a pool that runs downhill
+        blob(7.0, 0.8, 4, 0.3, oy: -3, sx: 1.35, sy: 0.8)
+        for (x, len, w) in [(8, 4, 1), (13, 11, 2), (20, 6, 1)] { for j in 0..<len { for a in 0..<w { mark(x + a, 14 + j) } } }
+    case 5:     // tear: a rip with a ragged side
+        for y in 4..<25 { let w = 3 + (y - 4) * 9 / 20; let jag = [0, 2, 1, 3, 0, 2][y % 6]; for x in (14 - w / 2 - jag)..<(14 + w / 2 + 2) { mark(x, y) } }
+        for y in 6..<24 { marks.append((14 + (y % 4 < 2 ? 0 : 1), y, shade)) }
+    case 6:     // crease: a long fold
+        for x in 3..<25 { let y = 20 - (x - 3) * 12 / 22; for t in 0..<5 { mark(x, y + t) } ; marks.append((x, y + 2, deep)); marks.append((x, y + 1, lit)) }
+    case 7:     // burr: rough all round
+        blob(7.5, 3.4, 9, 0.7)
+        marks.append((13, 13, shade)); marks.append((14, 14, shade)); marks.append((15, 13, shade))
+    default:    // smudge: a soft thumbed patch, thin at the edges
+        blob(9.0, 1.5, 3, 2.1, sx: 1.15, sy: 0.85)
+        for y in 0..<n { for x in 0..<n where on(x, y) { let e = !on(x - 2, y) || !on(x + 2, y) || !on(x, y - 2) || !on(x, y + 2); if e && hash2(x, y, 3) > 0.55 { m[y * n + x] = false } } }
+    }
+    // the shadow first, then the paper, shaded by the one light
+    for y in 0..<n { for x in 0..<n where !on(x, y) && (on(x - 1, y - 1) || on(x - 2, y - 1)) { cv.set(x, y, drop) } }
+    for y in 0..<n { for x in 0..<n where on(x, y) {
+        let nw = !on(x - 1, y) || !on(x, y - 1), se = !on(x + 1, y) || !on(x, y + 1)
+        cv.set(x, y, nw && !se ? lit : se ? shade : paper)
+    } }
+    for (x, y, col) in marks where on(x, y) { cv.set(x, y, col) }
     return cv
 }

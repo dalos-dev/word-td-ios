@@ -81,7 +81,7 @@ func uiRun(_ outDir: String, word: String) {
     var movedOnce = false
     var nightSnap = Set<Int>()
     var guardDays = 0
-    while g.phase == .day && guardDays < 8 {
+    while g.phase == .day && guardDays < 14 {
         guardDays += 1
         var n = 0
         while n < 5, let w = lex.spellable(g.rack).best {
@@ -125,7 +125,7 @@ func uiRun(_ outDir: String, word: String) {
         _ = app.tapLabel("4x")
         while g.phase == .night && frames < 20000 {
             app.update(1.0 / 30); frames += 1
-            if g.gaps.count >= 3 && (g.night == 2 || g.night == 5) && !nightSnap.contains(g.night) { app.update(0.02); nightSnap.insert(g.night); shots.snap(app, "night\(g.night)-mid") }
+            if g.gaps.count >= 1 && frames > 45 && (g.night == 2 || g.night == 5) && !nightSnap.contains(g.night) { app.update(0.02); nightSnap.insert(g.night); shots.snap(app, "night\(g.night)-mid") }
         }
         shots.snap(app, "after-night\(g.night)")
         if g.phase == .dawn { check(app.tapLabel("Start day"), "go on"); app.build() }

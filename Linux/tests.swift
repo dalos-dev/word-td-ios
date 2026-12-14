@@ -483,3 +483,13 @@ func trace(_ word: String) {
         if gm.phase == .dawn { gm.nextDay() }
     }
 }
+
+/// A sheet of every erasure on turf, to look at.
+func erasureSheet(_ path: String) {
+    let sheet = Canvas(8 * 40, 44, fill: RGB(0x878f60))
+    for k in 0..<8 {
+        let a = renderErasure(k)
+        for y in 0..<a.h { for x in 0..<a.w where a.px[(y * a.w + x) * 4 + 3] > 0 { sheet.set(k * 40 + 2 + x, 4 + y, a.get(x, y)) } }
+    }
+    FileManager.default.createFile(atPath: path, contents: Data(sheet.px))
+}

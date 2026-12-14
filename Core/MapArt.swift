@@ -19,7 +19,7 @@ enum Pal {
 }
 
 /// Draws the island terrain as pixel art into a MAP_W x MAP_H buffer. Stones and gaps are drawn over it by the UI.
-func renderIsland(_ isl: Island) -> Canvas {
+func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
     let T = TILE
     let cv = Canvas(MAP_W, MAP_H, fill: Pal.sea)
     func at(_ c: Int, _ r: Int) -> Character { return isl.at(c, r) }
@@ -27,7 +27,7 @@ func renderIsland(_ isl: Island) -> Canvas {
     func xy(_ c: Int, _ r: Int) -> (Int, Int) { return (MAP_X0 + c * T, r * T) }
     func isIn(_ ch: Character, _ set: String) -> Bool { return set.contains(ch) }
 
-    paintGround(cv, isl)
+    let groundKind = paintGround(cv, isl)
     for r in 0..<ROWS {
         for c in 0..<COLS where at(c, r) == "=" {
             let (x, y) = xy(c, r)
@@ -50,26 +50,19 @@ func renderIsland(_ isl: Island) -> Canvas {
             let (x, y) = xy(c, r)
             let ch = at(c, r)
             if ch == "g" {
-                let bits: [(Int, Int)] = [(5, 6), (15, 4), (10, 14), (18, 16), (4, 18)]
-                let cols = [RGB(0x6fb5a0), RGB(0xc9974f), RGB(0x6f8fc0)]
-                for (i, p) in bits.enumerated() {
+                // shells left by the tide: pale, each with its shadow to the south-east
+                let cols = [RGB(0xf2ead8), RGB(0xe6c4bc), RGB(0xd2b294)]
+                for i in 0..<6 {
+                    let px = x + 2 + Int(hash2(c * 7 + i, r, 111) * 18), py = y + 2 + Int(hash2(c, r * 5 + i, 112) * 18)
                     let col = cols[(i + c + r) % 3]
-                    cv.rect(x + p.0 + 1, y + p.1, 2, 1, col); cv.rect(x + p.0, y + p.1 + 1, 4, 1, col); cv.rect(x + p.0 + 1, y + p.1 + 2, 2, 1, col.shade(0.7))
-                    cv.set(x + p.0 + 1, y + p.1, Pal.saltL)
+                    cv.rect(px + 1, py + 1, 3, 3, RGB(0x9a8c66))
+                    cv.rect(px, py, 3, 3, col); cv.set(px, py, RGB(0xfffaf0)); cv.set(px + 2, py + 2, col.shade(0.8)); cv.set(px + 1, py + 1, col.shade(0.88))
                 }
             }
         }
     }
-    // long shadows to the south-east for everything that stands up (low sun, overcast)
-    func tall(_ ch: Character) -> Int { return ch == "T" ? 9 : 0 }
-    for r in 0..<ROWS {
-        for c in 0..<COLS where tall(at(c, r)) > 0 {
-            let (x, y) = xy(c, r)
-            if tall(at(c + 1, r)) == 0 && land(c + 1, r) { cv.mult(x + T, y + 6, tall(at(c, r)), T - 4) }
-            if tall(at(c, r + 1)) == 0 && land(c, r + 1) { cv.mult(x + 4, y + T, T, 5) }
-        }
-    }
-    paintMasses(cv, isl)
+    let rockMask = paintMasses(cv, isl)
+    lightIsland(cv, isl, kind: groundKind, rock: rockMask)
     // wind-bent pines: angular, leaning east
     func pine(_ x: Int, _ y: Int, _ s: Double) {
         let h = Int(20 * s)
@@ -88,13 +81,25 @@ func renderIsland(_ isl: Island) -> Canvas {
             pine(x + 7, y + 14, 0.9); pine(x + 18, y + 22, 1.05)
         }
     }
+    // timber lies as driftwood on the sand
+    for r in 0..<ROWS { for c in 0..<COLS where isl.at(c, r) == "s" {
+        let (x, y) = xy(c, r)
+        for (i, ly) in [4, 11, 17].enumerated() {
+            let lx = x + [3, 6, 2][i], ln = [17, 15, 19][i]
+            cv.mult(lx + 1, y + ly + 4, ln, 2); cv.rect(lx, y + ly, ln, 4, Pal.wdM); cv.rect(lx, y + ly, ln, 1, Pal.wdL); cv.rect(lx, y + ly + 3, ln, 1, Pal.wdD)
+            cv.rect(lx + ln - 2, y + ly + 1, 2, 2, Pal.cream); cv.set(lx + 5 + i * 2, y + ly + 2, Pal.wdD)
+        }
+    } }
+    // by night the same island under a thin moon: everything keeps its place and loses its warmth
+    if night { cv.mult(0, 0, MAP_W, MAP_H, (0.40, 0.50, 0.76)) }
+    let paperC = night ? RGB(0xb9c6cc) : Pal.paper, paperFar = night ? RGB(0xa9b8c0) : RGB(0xe2dac4), ghostC = night ? RGB(0xa3b2ba) : Pal.ghost
     // the blank on whichever sides this island has it
     for r in 0..<ROWS {
         for c in 0..<COLS where at(c, r) == "X" {
             let (x, y) = xy(c, r)
-            cv.rect(x - (c == 0 ? MAP_X0 : 0), y, T + (c == COLS - 1 ? 8 : 0), T, Pal.paper)
+            cv.rect(x - (c == 0 ? MAP_X0 : 0), y, T + (c == COLS - 1 ? 8 : 0), T, paperC)
             var k = 0
-            while k < T { cv.set(max(0, x + k), y, Pal.ghost); cv.set(x, y + k, Pal.ghost); k += 4 }
+            while k < T { cv.set(max(0, x + k), y, ghostC); cv.set(x, y + k, ghostC); k += 4 }
         }
     }
     // the unwritten edge does not end at a line: the island thins into it, pixel by pixel
@@ -112,19 +117,10 @@ func renderIsland(_ isl: Island) -> Canvas {
                 // coarse cells, so it goes in flecks and not in a haze
                 let cx = x / 2, cy = y / 2
                 let t = 1 - dd / reach + (smoothNoise(x, y, 14, 97) - 0.5) * 0.5
-                if t * t > (Double(b8[(cy & 7) * 8 + (cx & 7)]) + 0.5) / 64 { cv.set(x, y, dd < 10 ? Pal.paper : RGB(0xe2dac4)) }
+                if t * t > (Double(b8[(cy & 7) * 8 + (cx & 7)]) + 0.5) / 64 { cv.set(x, y, dd < 10 ? paperC : paperFar) }
             } }
         }
     }
-    // timber lies as driftwood on the sand
-    for r in 0..<ROWS { for c in 0..<COLS where isl.at(c, r) == "s" {
-        let (x, y) = xy(c, r)
-        for (i, ly) in [4, 11, 17].enumerated() {
-            let lx = x + [3, 6, 2][i], ln = [17, 15, 19][i]
-            cv.mult(lx + 1, y + ly + 4, ln, 2); cv.rect(lx, y + ly, ln, 4, Pal.wdM); cv.rect(lx, y + ly, ln, 1, Pal.wdL); cv.rect(lx, y + ly + 3, ln, 1, Pal.wdD)
-            cv.rect(lx + ln - 2, y + ly + 1, 2, 2, Pal.cream); cv.set(lx + 5 + i * 2, y + ly + 2, Pal.wdD)
-        }
-    } }
     return cv
 }
 

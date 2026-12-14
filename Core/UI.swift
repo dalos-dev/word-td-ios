@@ -179,7 +179,7 @@ final class App {
             text(t.2, x + 424, ly + 19, 240, 14, size: 10, color: 0xd6d0c0)
             if own { text("yours", x + 676, ly, 82, 38, size: 10.5, weight: 800, color: Ink.green, align: 1) }
             else {
-                button("Learn", x + 676, ly + 2, 82, 34, style: talentPoints >= t.3 ? 1 : 2, sub: "\(t.3) \(t.3 == 1 ? "point" : "points")", size: 11) { [unowned self] in
+                button("Learn", x + 676, ly + 2, 82, 34, style: talentPoints >= t.3 ? 0 : 2, sub: "\(t.3) \(t.3 == 1 ? "point" : "points")", size: 11) { [unowned self] in
                     if self.talentPoints >= t.3 { self.talents.insert(t.0); self.save(); self.buzz(5) }
                 }
             }
@@ -363,8 +363,8 @@ final class App {
     private func line(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, _ color: UInt32, _ alpha: Double = 1, lw: Double = 1, dash: Double = 0) {
         var c = Cmd(k: .line); c.x = x1 * tk + tx; c.y = y1 * tk + ty; c.w = x2 * tk + tx; c.h = y2 * tk + ty; c.color = color; c.alpha = alpha; c.lw = lw; c.dash = dash; cmds.append(c)
     }
-    private func image(_ id: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
-        var c = Cmd(k: .image); c.s = id; c.x = x * tk + tx; c.y = y * tk + ty; c.w = w * tk; c.h = h * tk; cmds.append(c)
+    private func image(_ id: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, alpha: Double = 1) {
+        var c = Cmd(k: .image); c.s = id; c.alpha = alpha; c.x = x * tk + tx; c.y = y * tk + ty; c.w = w * tk; c.h = h * tk; cmds.append(c)
     }
     private func hit(_ x: Double, _ y: Double, _ w: Double, _ h: Double, label: String = "", _ f: @escaping () -> Void) { hits.append((x * tk + tx, y * tk + ty, w * tk, h * tk, f, label)) }
     /// A dark slate panel in a thin brass frame: menus, messages, anything laid over the map.
@@ -703,7 +703,7 @@ final class App {
                 case .harvest(let c, let k, let amt, let emptied):
                     let (hx, hy) = tileXY(c.c, c.r)
                     pops.removeAll { abs($0.0 - (hx + 12)) < 44 && abs($0.1 - (hy - 6)) < 30 }       // one number at a time in any one spot
-                    pops.append((hx + 12, hy - 6, "+\(amt)", App.resColour(k) == 0x2a3350 ? 0xaab8e8 : App.resColour(k), clock))
+                    pops.append((hx + 12, (hx < 260 && hy - 6 < MAP_Y + 62) ? MAP_Y + 62 : hy - 6, "+\(amt)", App.resColour(k) == 0x2a3350 ? 0xaab8e8 : App.resColour(k), clock))
                     if let e = emptied { fxAt(e, 1, 0.5); lastLine = "A patch of \(App.resName(k)) is worked out" }
                 case .bossGone(let c): fxAt(c, 0, 0.8); tally["boss", default: 0] += 1; say("The Deletion is broken"); buzz(5); checkQuests()
                 }
@@ -842,9 +842,9 @@ final class App {
         }
         button("Show others", 272, 350, 130, 30, size: 11) { [unowned self] in self.offerSeed += 1; self.makeOffers(); self.save() }
         button("Choose a word", 410, 350, 130, 30, size: 11) { [unowned self] in self.typed = ""; self.screen = .chart }
-        button("The Archipelago", 548, 350, 130, 30, style: 1, size: 11) { [unowned self] in self.openStrand() }
+        button("The Archipelago", 548, 350, 130, 30, size: 11) { [unowned self] in self.openStrand() }
         button("Keeper", 686, 350, 146, 30, style: talentPoints > 0 ? 1 : 0, sub: nil, size: 11) { [unowned self] in self.showKeeper = true }
-        text("build 0.22", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
+        text("build 0.23", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
     }
 
     private func openStrand() {
@@ -913,8 +913,9 @@ final class App {
             if ox > -d && oy > -d && ox < VW && oy < VH && ox + d <= VW + 2 { stroke(ox, oy, d, d, Ink.amber, 1, r: z < 6 ? d / 2 : 2, lw: z < 6 ? 1.5 : 2) }
         }
         button("Back", 8, 8, 64, 30, size: 11) { [unowned self] in self.screen = .logbook }
-        rect(78, 8, 142, 30, Ink.paper, 0.96, r: 4); rect(78, 36, 142, 2, Ink.paperD, 1, r: 1)
-        text("The Archipelago", 78, 7, 142, 30, size: 14, weight: 800, color: Ink.ink, align: 1, serif: true)
+        // the name sits in the one corner the ring of letters leaves clear
+        rect(VW - 150, 8, 142, 30, Ink.paper, 0.96, r: 4); rect(VW - 150, 36, 142, 2, Ink.paperD, 1, r: 1)
+        text("The Archipelago", VW - 150, 7, 142, 30, size: 14, weight: 800, color: Ink.ink, align: 1, serif: true)
         // zoom: pinch, or these
         let zy = VH - 44
         button("−", 8, zy, 40, 36, style: z > 1 ? 0 : 2, size: 18) { [unowned self] in
@@ -929,9 +930,6 @@ final class App {
         }
         if z > 1 {
             button("Whole chart", 96, zy, 92, 36, size: 10.5) { [unowned self] in self.strandZoom = 1; self.clampStrand() }
-        } else {
-            rect(96, zy + 6, 188, 24, Ink.panel, 0.8, r: 4)
-            text("Pinch to zoom · drag to move", 96, zy + 6, 188, 24, size: 10, color: Ink.cream, align: 1)
         }
         // the panel
         let px = 548.0, pw = 288.0
@@ -976,7 +974,7 @@ final class App {
             button(kept ? "Sail to \(w.uppercased()) again" : "Sail to \(w.uppercased())", gx, 336, gw, 38, style: 1, size: 13) { [unowned self] in self.start(w) }
         } else {
             text("Every word is an island", px + 12, 164, pw - 24, 22, size: 14, weight: 800, serif: true)
-            for (j, line) in ["This is all of them, around the lighthouse.", "A word's first letter sets its bearing;", "harder words lie further out, in deeper", "water. Hold an island for 5 nights and it", "is charted: its speck turns to sand.", "", "Zoom in to read the words. Tap one to sail."].enumerated() {
+            for (j, line) in ["This is all of them, around the lighthouse.", "A word's first letter sets its bearing;", "harder words lie further out, in deeper", "water. Hold an island for \(NIGHTS) nights and", "it is charted: its speck turns to sand.", "Pinch to zoom, drag to move.", "Zoom in to read the words. Tap one to sail."].enumerated() {
                 text(line, px + 12, 192 + Double(j) * 16, pw - 24, 16, size: 10.5, color: Ink.mute)
             }
         }
@@ -1058,19 +1056,17 @@ final class App {
         }
         if !ghost && struck.contains(s.cell) { rect(x, y, 20, 25, 0xffffff, 0.35) }
     }
+    /// A power's seal, the same shape that is set into the landmark, drawn at interface size.
+    private func seal(_ p: Signature, _ x: Double, _ y: Double, _ px: Double) {
+        guard let g = sealGlyph[p] else { return }
+        let raw = RGB(p.colour), lum = (Int(raw.r) * 3 + Int(raw.g) * 6 + Int(raw.b)) / 10
+        func lift(_ v: UInt8, _ t: Double) -> Int { return Int(Double(v) * (1 - t) + 255 * t) }
+        let t = lum < 90 ? 0.55 : lum < 150 ? 0.3 : 0.0
+        let col = UInt32(lift(raw.r, t)) << 16 | UInt32(lift(raw.g, t)) << 8 | UInt32(lift(raw.b, t))
+        for (gy, row) in g.enumerated() { for (gx, ch) in row.enumerated() where ch == "#" { rect(x + Double(gx) * px, y + Double(gy) * px, px + 0.05, px + 0.05, col) } }
+    }
     private func kindColour(_ k: Character) -> UInt32 {
-        switch k {
-        case "B": return 0x6f9a4d
-        case "H": return 0xc77a4a
-        case "W": return 0x8794a0
-        case "N": return 0x8a6a45
-        case "S": return 0x5aa9a0
-        case "K": return 0xd9b48a
-        case "T": return 0xa8453a
-        case "R": return 0xd29a3a
-        case "D": return 0xa978a0
-        default: return 0x6b7686
-        }
+        return k == "N" ? 0xa98660 : Ink.brass
     }
     private func drawStone(_ s: Stone, ghost: Bool = false) {
         let (tx, ty) = tileXY(s.c, s.r)
@@ -1790,8 +1786,9 @@ final class App {
         panel(c.x, c.y, c.w, c.h)
         var y = c.y + 6
         if let s = c.stone {
-            tile(String(s.initial).uppercased(), c.x + 8, y, 20, 24, size: 13, stone: true, shadow: false)
-            rect(c.x + 9, y + 18, 18, 5, kindColour(s.kind))
+            let key = stoneKey(kind: s.kind, powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial)
+            if images[key] == nil { images[key] = (renderStone(kind: s.kind, kindColour: kindColour(s.kind), powers: s.powers, combos: s.combos, bearing: false, kin: s.kin, letter: s.initial), 1) }
+            image(key, c.x + 8 - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
             text(c.title, c.x + 34, y, c.w - 110, 24, size: 14, weight: 800, serif: true)
         } else {
             text(c.title, c.x + 10, y, c.w - 90, 24, size: 14, weight: 800, serif: true)
@@ -1819,7 +1816,10 @@ final class App {
         }
         for r in c.rows {
             if r.1 == "Aim", let st = c.stone { rect(c.x + 6, y - 2, c.w - 12, 16, Ink.panel2, 1, r: 4); hit(c.x + 6, y - 4, c.w - 12, 20, label: "Aim") { [unowned self] in st.aim = (st.aim + 1) % 3; self.buzz(0); self.keepRun() } }
-            if let col = r.0 { rect(c.x + 10, y + 3, 7, 7, col, 1, r: 1.5); stroke(c.x + 10, y + 3, 7, 7, 0x000000, 0.4, r: 1.5) }
+            if let col = r.0 {
+                if let sig = Signature.allCases.first(where: { $0.short == r.1 && $0.colour == col }) { seal(sig, c.x + 9, y + 1.5, 1.8) }
+                else { rect(c.x + 11, y + 4, 5, 5, col, 1, r: 2.5) }
+            }
             if !r.1.isEmpty { text(r.1, c.x + 21, y, 58, 12, size: 10, weight: 800) }
             for (i, line) in r.2.enumerated() {
                 text(line, c.x + (r.1.isEmpty ? 10 : 80), y + Double(i) * 12, c.w - (r.1.isEmpty ? 20 : 88), 12, size: 10, color: r.1.isEmpty ? Ink.amber : 0xd6d0c0)
@@ -1996,7 +1996,7 @@ final class App {
         } else {
             if g.phase == .won {
                 button("Stay for more nights", x + 20, y + h - 54, (w - 50) / 2, 40, sub: "no more building · score \(g.score)", size: 12) { [unowned self] in g.stayOn(); self.saved = true; self.keepRun() }
-                button(btn, x + 30 + (w - 50) / 2, y + h - 54, (w - 50) / 2, 40, style: 1, size: 13) { [unowned self] in self.leaveIsland() }
+                button(btn, x + 30 + (w - 50) / 2, y + h - 54, (w - 50) / 2, 40, size: 13) { [unowned self] in self.leaveIsland() }
             } else {
                 button(btn, x + 90, y + h - 54, w - 180, 40, style: 1, size: 13) { [unowned self] in self.leaveIsland() }
             }
@@ -2055,7 +2055,7 @@ final class App {
                 for (i, c) in all.enumerated() {
                     let cx = x + 18 + Double(i / half) * 316, ly = y + 66 + Double(i % half) * 24
                     let known = foundCombos.contains(c.rawValue)
-                    rect(cx, ly + 5, 8, 8, c.pair.0.colour, 1, r: 2); rect(cx + 10, ly + 5, 8, 8, c.pair.1.colour, 1, r: 2)
+                    seal(c.pair.0, cx - 1, ly + 4, 1.8); seal(c.pair.1, cx + 10, ly + 4, 1.8)
                     text(known ? c.name : "Not yet found", cx + 24, ly, 82, 18, size: 10.5, weight: 800, color: known ? Ink.cream : Ink.mute)
                     text(known ? c.text : "\(c.pair.0.short) with \(c.pair.1.short)", cx + 110, ly, 200, 18, size: 9.5, color: known ? 0xd6d0c0 : Ink.mute)
                 }
@@ -2065,7 +2065,7 @@ final class App {
                 let half = (all.count + 1) / 2
                 for (i, p) in all.enumerated() {
                     let cx = x + 18 + Double(i / half) * 316, ly = y + 64 + Double(i % half) * 20.5
-                    rect(cx, ly + 5, 8, 8, p.colour, 1, r: 2)
+                    seal(p, cx - 1, ly + 4, 1.8)
                     text(p.short, cx + 13, ly, 46, 18, size: 10.5, weight: 800)
                     text(p.examples, cx + 60, ly, 92, 18, size: 8, weight: 800, color: Ink.mute)
                     text(p.text, cx + 154, ly, 158, 18, size: 9.5, color: 0xd6d0c0)
