@@ -175,6 +175,7 @@ final class Strand {
             var k = 0
             while k < inCut.count {
                 let b = band[inCut[k]]
+                // `!`: inCut holds only positions whose band is marked `cut`, and a band is marked in the same statement that stores its cutFirstRank
                 var r = cutFirstRank[b]!, t = 0
                 while k < inCut.count && band[inCut[k]] == b {
                     while t < slices && sliceEnd[t] <= r { t += 1 }
@@ -195,6 +196,7 @@ final class Strand {
             word.withUnsafeMutableBufferPointer { word in
                 for i in 0..<take {
                     var t = Int(bandSlice[Int(band[i])])
+                    // `!`: t < 0 marks a cut band, and step 3 gave every ring position in a cut band its entry in sliceOfCut
                     if t < 0 { t = Int(sliceOfCut[i]!) }
                     if t == slices { continue }
                     let wi = order[next[t]]; next[t] += 1
@@ -360,6 +362,7 @@ final class Strand {
                     if iy < 0 || iy >= cv.h { row.initialize(repeating: sea); lastRow = -1; continue }
                     let rowEdge = ruled && (fy - fy.rounded(.down)) * zoom < 1
                     if iy == lastRow && rowEdge == lastRowEdge {                                  // the row above is this row
+                        // `!`: a row of w > 0 pixels has an address (a view of no width is not provided for)
                         row.baseAddress!.initialize(from: row.baseAddress! - w, count: w)
                         continue
                     }
