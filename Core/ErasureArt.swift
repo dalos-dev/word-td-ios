@@ -54,6 +54,8 @@ func renderErasure(_ kind: Int) -> Canvas {
     }
     // the shadow first, then the paper, shaded by the one light
     for y in 0..<n { for x in 0..<n where !on(x, y) && (on(x - 1, y - 1) || on(x - 2, y - 1)) { cv.set(x, y, drop) } }
+    // a thin warm line all round, so it still reads where it leaves the pale edge
+    for y in 0..<n { for x in 0..<n where !on(x, y) && cv.px[(y * n + x) * 4 + 3] == 0 && (on(x + 1, y) || on(x, y + 1) || on(x - 1, y) || on(x, y - 1)) { cv.set(x, y, RGB(0x8a7f66)) } }
     for y in 0..<n { for x in 0..<n where on(x, y) {
         let nw = !on(x - 1, y) || !on(x, y - 1), se = !on(x + 1, y) || !on(x, y + 1)
         cv.set(x, y, nw && !se ? lit : se ? shade : paper)

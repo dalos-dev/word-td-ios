@@ -411,11 +411,16 @@ final class App {
             rect(x, y, w, h - 2, Ink.panel2, 1, r: 4)
             rect(x + 4, y + 1, w - 8, 1, 0xffffff, 0.10)
             stroke(x, y, w, h - 1, Ink.brass, 0.32, r: 4)
+        } else if style == 3 {
+            // chosen, not urgent: the same dark key, held down, with a brass line
+            rect(x, y + 1, w, h - 1, 0x0e181d, 1, r: 4)
+            rect(x, y + 1, w, h - 1, 0x2b4047, 1, r: 4)
+            stroke(x, y + 1, w, h - 1, Ink.brass, 0.95, r: 4, lw: 1.5)
         } else {
             rect(x, y, w, h, 0x0e181d, 0.35, r: 4)
             stroke(x, y, w, h, 0xffffff, 0.06, r: 4)
         }
-        let ink: UInt32 = style == 1 ? Ink.dark : style == 2 ? 0x7d7668 : Ink.cream
+        let ink: UInt32 = style == 1 ? Ink.dark : style == 2 ? 0x7d7668 : style == 3 ? 0xe9cf8c : Ink.cream
         let th = style == 2 ? h : h - 2
         if let sub = sub {
             let lh = size * 1.2
@@ -799,6 +804,14 @@ final class App {
             text("Hold an island for \(NIGHTS) nights to chart it.", 44, 124, 206, 14, size: 10.5, color: Ink.inkMute)
             text("A charted word can start on any later", 44, 156, 206, 14, size: 10.5, color: Ink.inkMute)
             text("island as a free landmark.", 44, 188, 206, 14, size: 10.5, color: Ink.inkMute)
+            // four landmarks whose first letters spell a word, as they would stand on an island
+            for (i, ch) in Array("isle").enumerated() {
+                let key = stoneKey(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch)
+                if images[key] == nil { images[key] = (renderStone(kind: "X", kindColour: Ink.brass, powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
+                image(key, 46 + Double(i) * 50, 204, Double(STONE_W) * 2, Double(STONE_H) * 2)
+            }
+            text("Landmarks side by side whose first letters", 44, 284, 206, 14, size: 10.5, color: Ink.inkMute)
+            text("spell a word stand in a line, and all gain.", 44, 316, 206, 14, size: 10.5, color: Ink.inkMute)
         } else {
             text("Rank \(rank): bring up to \(loadoutCap). Chart a word 3 times to master it.", 44, 69, 208, 14, size: 9.5, color: Ink.inkMute)
         }
@@ -844,7 +857,7 @@ final class App {
         button("Choose a word", 410, 350, 130, 30, size: 11) { [unowned self] in self.typed = ""; self.screen = .chart }
         button("The Archipelago", 548, 350, 130, 30, size: 11) { [unowned self] in self.openStrand() }
         button("Keeper", 686, 350, 146, 30, style: talentPoints > 0 ? 1 : 0, sub: nil, size: 11) { [unowned self] in self.showKeeper = true }
-        text("build 0.23", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
+        text("build 0.24", 590, 8, 140, 28, size: 9, color: 0xd6e2dc, align: 2)
     }
 
     private func openStrand() {
@@ -1056,6 +1069,37 @@ final class App {
         }
         if !ghost && struck.contains(s.cell) { rect(x, y, 20, 25, 0xffffff, 0.35) }
     }
+    /// The island is never quite still: light moves on the open sea, and flecks of bare paper drift in from the unwritten edge.
+    private func drawIdle(_ g: Game) {
+        if idleFor != g.word {
+            idleFor = g.word; seaSpots = []; edgeSpots = []
+            for r in 0..<ROWS { for c in 0..<COLS {
+                let ch = g.at(c, r)
+                if ch == "~" {
+                    var open = true
+                    for a in -1...1 { for b in -1...1 where g.at(c + a, r + b) != "~" { open = false } }
+                    if open && hash2(c, r, 201) > 0.55 { seaSpots.append((Double(MAP_X0 + c * TILE) + hash2(c, r, 202) * 16, MAP_Y + Double(r * TILE) + hash2(c, r, 203) * 20, hash2(c, r, 204) * 6.28)) }
+                } else if ch != "X" {
+                    for (a, b) in fourWays where g.at(c + a, r + b) == "X" && c + a >= 0 && c + a < COLS && r + b >= 0 && r + b < ROWS {
+                        edgeSpots.append((Double(MAP_X0 + (c + a) * TILE) + 12, MAP_Y + Double((r + b) * TILE) + 12, Double(-a), Double(-b), hash2(c, r, 205)))
+                    }
+                }
+            } }
+        }
+        for (x, y, ph) in seaSpots {
+            let k = sin(clock * 0.9 + ph)
+            if k > 0.55 { rect(x, y, 5, 1, 0xbfd8cc, (k - 0.55) * 1.6) }
+        }
+        for (x, y, dx, dy, ph) in edgeSpots {
+            let t = (clock * 0.11 + ph).truncatingRemainder(dividingBy: 1)
+            let side = (ph * 37).truncatingRemainder(dividingBy: 1) * 22 - 11
+            let px = (x + dx * (8 + t * 44) + dy * side).rounded(), py = (y + dy * (8 + t * 44) + dx * side + sin(clock + ph * 9) * 2).rounded()
+            rect(px, py, 2, 2, 0xf2ecda, 0.85 * (1 - t) * min(1, t * 6))
+        }
+    }
+    private var idleFor = ""
+    private var seaSpots: [(Double, Double, Double)] = []
+    private var edgeSpots: [(Double, Double, Double, Double, Double)] = []
     /// A power's seal, the same shape that is set into the landmark, drawn at interface size.
     private func seal(_ p: Signature, _ x: Double, _ y: Double, _ px: Double) {
         guard let g = sealGlyph[p] else { return }
@@ -1118,6 +1162,7 @@ final class App {
         let T = Double(TILE)
         if images["map"] == nil || terrainSeen != g.terrainVersion { refreshDay() }
         image("map", 0, MAP_Y, Double(MAP_W), Double(MAP_H))
+        drawIdle(g)
         let day = g.phase == .day
         let card = cardSpec(g)
         let cardAvoid: [(Double, Double, Double, Double)] = card.map { [($0.x, $0.y, $0.w, $0.h)] } ?? []
@@ -1940,7 +1985,7 @@ final class App {
         button(paused ? "Resume" : "Pause", x, y0 + 4, 266, 40, style: paused ? 1 : 0, size: 13) { [unowned self] in self.paused = !self.paused }
         button("Menu", x + 270, y0 + 4, 42, 40, size: 10) { [unowned self] in self.pausedBeforeMenu = self.paused; self.showMenu = true; self.paused = true; self.confirmLeave = false }
         for (i, s) in [1.0, 2.0, 4.0].enumerated() {
-            button("\(Int(s))x speed", x + Double(i) * 105, y0 + 48, 102, 50, style: speed == s && !paused ? 1 : 0, size: 13) { [unowned self] in self.speed = s; self.paused = false; self.save() }
+            button("\(Int(s))x speed", x + Double(i) * 105, y0 + 48, 102, 50, style: speed == s && !paused ? 3 : 0, size: 13) { [unowned self] in self.speed = s; self.paused = false; self.save() }
         }
     }
 

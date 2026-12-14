@@ -35,12 +35,14 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
                 cv.rect(x - 3, y + 3, T + 6, T - 6, Pal.out); cv.rect(x - 2, y + 4, T + 4, T - 8, Pal.wdM)
                 var k = x - 2
                 while k < x + T + 2 { cv.rect(k, y + 4, 1, T - 8, Pal.wdD); cv.rect(k + 1, y + 4, 3, 1, Pal.wdL); k += 5 }
-                cv.rect(x - 3, y + 2, T + 6, 2, Pal.wdD); cv.rect(x - 3, y + T - 4, T + 6, 2, Pal.wdD)
+                cv.mult(x - 1, y + T - 3, T + 6, 3, SHADOW_K)
+                cv.rect(x - 3, y + 2, T + 6, 2, Pal.wdM); cv.rect(x - 3, y + 2, T + 6, 1, Pal.wdL); cv.rect(x - 3, y + T - 4, T + 6, 2, Pal.wdD); cv.rect(x - 3, y + T - 4, T + 6, 1, Pal.wdM)
             } else {
                 cv.rect(x + 3, y - 3, T - 6, T + 6, Pal.out); cv.rect(x + 4, y - 2, T - 8, T + 4, Pal.wdM)
                 var k = y - 2
                 while k < y + T + 2 { cv.rect(x + 4, k, T - 8, 1, Pal.wdD); cv.rect(x + 4, k + 1, 1, 3, Pal.wdL); k += 5 }
-                cv.rect(x + 2, y - 3, 2, T + 6, Pal.wdD); cv.rect(x + T - 4, y - 3, 2, T + 6, Pal.wdD)
+                cv.mult(x + T - 3, y - 1, 3, T + 6, SHADOW_K)
+                cv.rect(x + 2, y - 3, 2, T + 6, Pal.wdM); cv.rect(x + 2, y - 3, 1, T + 6, Pal.wdL); cv.rect(x + T - 4, y - 3, 2, T + 6, Pal.wdD); cv.rect(x + T - 4, y - 3, 1, T + 6, Pal.wdM)
             }
         }
     }
@@ -63,22 +65,32 @@ func renderIsland(_ isl: Island, night: Bool = false) -> Canvas {
     }
     let rockMask = paintMasses(cv, isl)
     lightIsland(cv, isl, kind: groundKind, rock: rockMask)
-    // wind-bent pines: angular, leaning east
+    // pines: three tiers each, lit down the north-west side, dark under every skirt
     func pine(_ x: Int, _ y: Int, _ s: Double) {
-        let h = Int(20 * s)
-        cv.rect(x + 1, y - 3, 2, 4, Pal.wdD)
-        let tiers: [(Int, Int)] = [(5, h), (8, Int(Double(h) * 0.68)), (10, Int(Double(h) * 0.36))]
-        for (i, t) in tiers.enumerated() {
-            let lean = 2 - i, w = t.0, yy = t.1
-            cv.polygon([(x + lean + 2, y - yy - 5), (x - w + 1, y - yy + 5), (x + w + 3, y - yy + 5)], fill: Pal.pineM, outline: Pal.out)
-            cv.polygon([(x + lean + 2, y - yy - 4), (x - w + 2, y - yy + 4), (x + 1, y - yy + 4)], fill: Pal.pineL)
-            cv.line(x - w + 2, y - yy + 4, x + w + 2, y - yy + 4, Pal.pineD)
+        let lt = RGB(0x6f9079), md = RGB(0x486a5e), dk = RGB(0x2d4a4a), ol = RGB(0x1c2f35)
+        cv.rect(x, y - 2, 2, 4, Pal.wdD); cv.set(x, y - 2, Pal.wdM)
+        let h = Int(18 * s)
+        let tiers: [(Int, Int, Int)] = [(y - h, 4, 6), (y - h + 5, 6, 7), (y - h + 10, 8, 7)]         // top row, half-width at the skirt, rows
+        for (ty, hw, rows) in tiers {
+            for j in 0..<rows {
+                let w = max(0, (hw * (j + 1)) / rows)
+                for dx in -w...w {
+                    let px = x + dx + 1, py = ty + j
+                    let edge = dx == -w || dx == w || j == rows - 1
+                    var c = dx < -w / 3 ? lt : dx > w / 3 ? dk : md
+                    if j == rows - 1 { c = dk }
+                    if edge && (dx >= 0 || j == rows - 1) { c = ol }
+                    if edge && dx < 0 && j < rows - 1 { c = lt.shade(1.1) }
+                    cv.set(px, py, c)
+                }
+            }
         }
+        cv.set(x + 1, y - h - 1, lt)
     }
     for r in 0..<ROWS {
         for c in 0..<COLS where at(c, r) == "T" {
             let (x, y) = xy(c, r)
-            pine(x + 7, y + 14, 0.9); pine(x + 18, y + 22, 1.05)
+            pine(x + 6, y + 13, 0.9); pine(x + 17, y + 22, 1.05)
         }
     }
     // timber lies as driftwood on the sand

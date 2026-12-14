@@ -196,8 +196,22 @@ func distanceField(_ w: Int, _ h: Int, _ inside: [Bool]) -> [Float] {
                     c = below < 2 ? dd : (hash2(x / 3, 0, 82) > 0.72 ? md : dk)
                 } else {
                     // the top: broad facets, lightest toward the north-west
-                    let f = smoothNoise(x + y / 2, y, 9, 83) * 0.7 + smoothNoise(x, y, 4, 84) * 0.3
-                    c = f > 0.62 ? hi : f > 0.42 ? lt : md
+                    // the top is broken into plates: each has one tone, and the cracks between them are dark on the
+                    // side away from the light and bright on the side toward it
+                    func plate(_ px: Int, _ py: Int) -> Int {
+                        var best = 1e9, id = 0
+                        let gx = px / 14, gy = py / 12
+                        for a in -1...1 { for b in -1...1 {
+                            let sx = Double((gx + a) * 14) + hash2(gx + a, gy + b, 85) * 14, sy = Double((gy + b) * 12) + hash2(gx + a, gy + b, 86) * 12
+                            let dq = (sx - Double(px)) * (sx - Double(px)) + (sy - Double(py)) * (sy - Double(py))
+                            if dq < best { best = dq; id = (gx + a) * 131 + (gy + b) * 17 }
+                        } }
+                        return id
+                    }
+                    let me = plate(x, y)
+                    let tone = hash2(me, 0, 87)
+                    c = tone > 0.7 ? md : tone < 0.25 ? hi : lt
+                    if plate(x + 1, y) != me || plate(x, y + 1) != me { c = c == md ? dk : md }
                     if (x > 1 && !rock[i - 2]) || (y > 1 && !rock[i - 2 * W]) { c = hi }                 // toward the light
                     else if x < W - 2 && !rock[i + 2] { c = dk }                                          // away from it
                     if below == faceH && y + faceH + 1 < H && !rock[i + (faceH + 1) * W] { c = hi }     // the lip catches the light
