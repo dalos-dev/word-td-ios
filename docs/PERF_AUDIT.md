@@ -233,3 +233,28 @@ and `renderIsland`'s signatures alone. Package order by gap times frequency: E (
 - Retry counts of `draw` / `refill` / `swapRack` are inferred from Ir, not counted.
 - The benchmark reads the word list from /home/claude/ios/app/Resources (`loadLex`, Linux/tests.swift:4), not from the worktree; the two files were byte-identical when checked (`cmp`).
 - Wall times were taken while another thread was compiling; use the Ir column for comparisons.
+
+## 9. State at commit e58dfda (2026-12-16), measured by the coordinator
+
+Command: `CASES="cold_start lexicon_init app_init island_render_small island_render_large island_start strand_open night_tick game_engine words_spellable frame_day frame_night probe_fill_map" IR_RUNS=1 RUNS=1 tools/bench.sh`. Baseline column is section 3 (commit 0c20785, same script, same machine, different session; reviewers saw up to 0.5 % between sessions).
+
+| case | baseline Ir | now Ir | ratio |
+|---|---:|---:|---:|
+| cold_start | 6,554,929,193 | 832,548,957 | 7.9x fewer |
+| lexicon_init | 1,232,668,490 | 183,533,066 | 6.7x |
+| app_init | 5,103,390,399 | 567,144,859 | 9.0x |
+| island_render_small | 832,690,619 | 83,862,744 | 9.9x |
+| island_render_large | 871,244,678 | 103,183,515 | 8.4x |
+| island_start | 896,534,914 | 9,564,481 | 94x |
+| strand_open | 1,893,187,826 | 44,868,456 | 42x |
+| night_tick (582 beats) | 52,291,730 | 10,125,273 | 5.2x |
+| game_engine | 96,395,234 | 15,520,809 | 6.2x |
+| words_spellable (3 racks) | 12,473,742 | 861,710 | 14.5x |
+| frame_day | 948,457 | 1,135,429 | 1.2x MORE |
+| frame_night | 390,103 | 513,495 | 1.3x MORE |
+
+The two frame cases cost more than at baseline: package E cut frame_day to about 565,000, and the later interface rebuild (a deliberate change: more commands per frame, 250 -> 274 by day, and text laid out with embedded font metrics) raised it again. Not yet profiled.
+
+Remaining gaps to what is proved: an island is 243,072 pixel writes (proved); it costs 86x to 106x the pixel-fill probe (a measurement, not a bound). No bound is proved for computing an island's colours, for the word scans, for the beat beyond one store per event, for island generation, Game.init or frames beyond the command count.
+
+Not landed: Q3 (map, words, canvas cleanup; complete on branch q3-map, its review was cut off), Q1 (engine dead code and the endless-night fix; incomplete on branch q1-game), the long-line reflow of the harness, renames (Q7), restructuring of the giant functions (Q8), the build-flag option (F).
