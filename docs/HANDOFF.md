@@ -11,10 +11,10 @@ Every noun in the word list is its own island. It is inspired by the Steam game 
 and interface, and is played in landscape.
 
 **The name is Archipelingo. That is settled by the owner.** Earlier working names were Unsaid Shore, Keep Your Word and Sound
-Barrier; they survive only in old build file names, in one early source snapshot, and in the bundle identifier (section 6).
+Barrier; they survive only in old build file names, in one early source snapshot, and in the bundle identifier of builds up to 0.27 (section 6).
 
-Owner: Mason (GitHub `dalos-dev`, DalosTech). Intended home: `https://github.com/dalos-dev/word-td-ios`. Nothing has been
-pushed there: the session that did this work never had push access. Getting the history into a remote is the first job.
+Owner: Mason (GitHub `dalos-dev`, DalosTech). Intended home: `https://github.com/dalos-dev/word-td-ios`. The full history was pushed there on
+2026-12-17 (branch `main`).
 
 ## 2. What is in the package
 
@@ -111,8 +111,10 @@ need the identity check.
 
 ## 6. Decisions waiting for the owner
 
-- **Bundle identifier.** Still `us.dalostech.unsaidshore`. Changing it to match the name makes iOS treat the app as a new one:
-  the installed copy and its saved game stay behind under the old identifier. Kept until the owner says to change it.
+Decided 2026-12-17: the bundle identifier is `us.dalostech.archipelingo` from build 0.28 (it was `us.dalostech.unsaidshore`
+through 0.27). iOS treats 0.28 as a different app from earlier builds: both can be installed, and the saved game does not carry
+over. The history is on GitHub at `dalos-dev/word-td-ios`, branch `main`, pushed the same day.
+
 - **Build flag `-enforce-exclusivity=unchecked`.** Measured to cut 9 to 42 % of instructions in places; it removes a run-time
   safety check. Not applied.
 - **Art source.** Everything is drawn by code, by the owner's direction. Do not add image assets without asking.
@@ -140,7 +142,7 @@ Performance and code quality: see `docs/PERF_AUDIT.md` section 9 and `docs/QUALI
 
 ## 8. Open work, in the order I would take it
 
-1. Push the repository to a remote; set up CI that runs section 5's four checks (the owner wants Gitea Actions).
+1. Set up CI that runs section 5's four checks (the owner wants Gitea Actions).
 2. A build on a real phone: launch (the executable was renamed in 0.26), fonts, scaling, motion, touch targets.
 3. The owner's playtest of difficulty, then tune.
 4. Continue converging the rules on the reference (section 7).

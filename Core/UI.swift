@@ -971,7 +971,7 @@ final class App {
             let cw = min(300, R - helpW - UI.s2 - nameEnd - UI.s4)
             button(fit("Continue \(w.uppercased()) · night \(n) of \(NIGHTS)", cw - 16, UI.key, bold: true), R - helpW - UI.s2 - cw, top - 2, cw, 32, style: 1, tap: "Continue") { [unowned self] in self.resumeRun() }
         } else {
-            text("build 0.27", R - helpW - UI.s2 - 80, top - 2, 80, 32, size: UI.label, color: Ink.body, align: 2, alpha: 0.7)
+            text("build 0.28", R - helpW - UI.s2 - 80, top - 2, 80, 32, size: UI.label, color: Ink.body, align: 2, alpha: 0.7)
         }
         let y0 = 52.0, bottom = SCREEN_H - UI.s3, cw = R - L
         // your words: a page of the keeper's logbook
