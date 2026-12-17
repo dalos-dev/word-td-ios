@@ -160,3 +160,11 @@ Read this before starting any package. Add to it when you learn something anothe
 - Cost seen in the benchmark (same session, build/old then build/core_test): island_render_large 103,183,019 -> 103,188,453 Ir, island_render_small 83,863,614 -> 83,868,531, island_gen_large 969,503 -> 969,840, game_new 1,282,462 -> 1,282,624, strand_render 1,640,149 -> 1,640,144, decor_chart unchanged. Which of the commits adds the 5,000 instructions an island was not measured.
 - Seen, not changed: `Strand.view` with `w == 0` and `h >= 2` would stop on `row.baseAddress!` (inferred from the code, not run); its one caller in Core (UI.swift) passes Strand.W and Strand.H.
 - Running checks on a snapshot (`git archive <commit> | tar -x -C dir`, then the tools from inside it) lets the worktree move on while a commit is verified; the tools find their files relative to themselves.
+
+## Layout and names after the cleanup of 2026-12-17
+- Equivalence checks live in `Linux/equiv/`; every script globs `Linux/*.swift Linux/equiv/*.swift`. `tools/preview.py` replaced `Linux/preview.py`. `docs/process/` holds the package and review briefs.
+- Types are `Landmark` and `Erasure` (were `Stone`, `Gap`). The reference engine in `Linux/equiv/equiv_engine.swift` keeps `RefStone`, `RefGap`.
+- `tools/same_code.py [REV]` proves an edit touched only comments and white space. The test binary's bytes are NOT a usable witness for that in Core: they moved after a comment-only edit (inferred cause: line numbers embedded by the fatalError/precondition sites).
+- `tools/wrap_long_literals.py` wraps long literal lines after commas outside strings; it skips lines with string interpolation.
+- Branches kept: `parked/endless-night-wip` (unfinished, unverified), `parked/harness-long-line-reflow` (proved identical, not landed; predates the renames).
+- Package Q1 (engine cleanup) left no notes of its own: its thread was cut off. Its two finished commits landed in 1a4b880.

@@ -506,3 +506,43 @@ Order: Q0, then Q1, Q2, Q3, Q5, Q6 in parallel, then Q4, then Q7, then Q8.
 - `balance` was not characterised (did not finish in 110 s).
 - Nothing about `iOS/main.swift` behaviour is measured; only that it compiles.
 - Whether a given comment is stale is a judgement; only the count of comment lines with retired words is measured.
+
+## 7. State after the cleanup of 2026-12-17 (coordinator)
+
+Command for every figure: `tools/metrics.sh`. "Audit" is section 2's baseline (commit d69e74a).
+
+| Metric | Audit | Now |
+|---|---:|---:|
+| compiler warnings, Linux / phone target | 5 / 5 | 0 / 0 |
+| force-unwrap-Core | 45 | 12 |
+| unused-functions-Core | 4 | 0 |
+| unused-declarations-Core | 24 | 1 |
+| write-only-variables-Core | 3 | 0 |
+| unused-parameters | 3 | 0 |
+| longest-line-chars-Core | 1,889 | 326 |
+| longest-line-chars-Linux | 8,301 | 392 |
+| lines-over-160-chars-Core | 124 | 155 |
+| longest-function-lines-Core | 265 | 265 |
+| max-branches-Core | 194 | 169 |
+| functions-over-60-lines-Core | 11 | 14 |
+| legacy-identifiers (occurrences) | 39 (398) | 52 (749) |
+
+Read with care: the last five rows did not improve. Lines over 160 characters and functions over 60 lines rose because the
+engine, painters and interface were rewritten for speed and layout after the audit and the rewrites were not held to those two
+measures. The legacy-identifier count rose although `Stone` and `Gap` were renamed, because `Linux/equiv/` now holds frozen
+copies of old code (which keep old names on purpose) and the metric counts them; the count for `Core/` alone was not separated.
+The longest function and the highest branch count are the three functions named in finding 6; they have not been split.
+
+What changed in this pass: Q3 and Q1 part A landed (dead code in the map, word-list, canvas, island, strand and engine files;
+21 of 22 force unwraps in Core/Game.swift); types `Stone` -> `Landmark`, `Gap` -> `Erasure`; equivalence checks moved to
+`Linux/equiv/`; a purpose comment on every source file; nine literal lines of 300 to 8,301 characters wrapped; build product
+renamed to Archipelingo; README, docs index and ARCHITECTURE.md written; finished branches and working copies removed.
+
+Proof for each step is in its commit message: identity check 26 of 26 throughout, the engine comparison over 2,000 games for the
+engine cleanup, and `tools/same_code.py` (24 files, 0 different) for the comment and wrapping pass. Q3 and Q1 part A were checked
+by the coordinator, not by a fresh-context reviewer.
+
+Still to do, largest first: split `Game.nightTick`, `App.drawPlay` and `tryIsland`; rename the remaining old identifiers
+(`stones`, `gaps`, `relic`, `Strand`, `Signature`; see the glossary in ARCHITECTURE.md); bring lines over 160 characters down;
+the 12 remaining force unwraps in Core each carry a comment stating the invariant; `Linux/tests.swift` still has one
+function of about 250 lines.
