@@ -1809,7 +1809,7 @@ private func eqRestore<E: EqGame>(_ g: E, _ lex: Lexicon, json: Bool, damage: In
 }
 
 /// A word with its letters as a set, so the bot can find what a rack spells without calling the engines.
-private struct EqWord {
+struct EqWord {
     let word: String
     let mask: UInt32
     let bytes: [UInt8]
@@ -1821,7 +1821,7 @@ private struct EqWord {
     }
 }
 
-private struct EqLists {
+struct EqLists {
     let lex: Lexicon
     var stones: [EqWord] = []
     var tellings: [EqWord] = []
@@ -1875,7 +1875,7 @@ private struct EqLists {
     }
 }
 
-private struct EqStats {
+struct EqStats {
     var games = 0, gamesDifferent = 0, actions = 0, beats = 0, compares = 0, different = 0, numbers = 0
     var fieldsAsked = 0
     var restores = 0, restoresRefused = 0, restoresAdopted = 0, nights = 0, endlessWaves = 0, won = 0, lost = 0, capped = 0, unknown = 0
@@ -1885,10 +1885,17 @@ private struct EqStats {
     var events = [Int](repeating: 0, count: 7)
     var notes: [String] = []
     var digest: UInt64 = 0xcbf29ce484222325
+    /// Games left at the beat where the old engine holds an erasure that can never act again (`nightFrozen`).
+    var setAside = 0
 }
 
 /// One whole game on both engines. `control` 1 and 2 tamper with the new engine once, to show a difference is seen.
-private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int = 0) {
+/// Since the endless-night fix the engines are meant to differ once the old one holds an erasure that can never act
+/// again (`nightFrozen`, Linux/equiv_night.swift): with `apart` the game is left at that beat and counted in
+/// `setAside`; without it the game is played on, and `after` is given both engines, the first difference and the
+/// first such beat when the game is over (`equiv_night` examines exactly those games).
+func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int = 0, nightCap: Int = 3000, apart: Bool = true,
+            after: ((RefGame, Game, _ difference: String?, _ frozen: String?) -> Void)? = nil) {
     var bot = RNG(UInt64(gi) &* 0x9E3779B1 &+ 4242)
     let tier = gi % 8 + 1
     let word = L.byTier[tier][bot.int(L.byTier[tier].count)]
@@ -1909,6 +1916,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
     var fieldCells: [Int] = [], fieldRows: [[Character]] = [], fieldKept: [Int] = [], orderKept: [Int] = []
     var ok = true
     var tampered = false
+    var firstDifference: String? = nil, frozen: String? = nil
 
     func probe() -> EqProbe {
         var p = EqProbe()
@@ -1933,6 +1941,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
         st.digest = h
         if ra.v == rb.v && ra.field == rb.field && ra.order == rb.order { return }
         ok = false; st.different += 1
+        firstDifference = "night \(a.night) beat \(a.tick) after \(what)"
         if ra.v == rb.v {
             if st.notes.count < 12 && control == 0 { st.notes.append("game \(gi) (\(word)) night \(a.night) beat \(a.tick) after \(what): the distance field differs" + (ra.field == rb.field ? " only in dictionary order" : "")) }
             return
@@ -2099,7 +2108,11 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
             let restoreAt = bot.int(12) == 0 ? 5 + bot.int(60) : -1
             while ok && a.phase == .night {
                 beat += 1
-                if beat > 3000 { cappedHere = true; break play }
+                if beat > nightCap { cappedHere = true; break play }
+                if frozen == nil, let why = nightFrozen(a) {
+                    frozen = "night \(a.night) beat \(a.tick): \(why)"
+                    if apart { st.setAside += 1; break play }
+                }
                 step(.tick, heavy: beat % 32 == 0)
                 st.maxTick = max(st.maxTick, a.tick); st.maxStones = max(st.maxStones, a.stones.count); st.maxGaps = max(st.maxGaps, a.gaps.count)
                 if !ok || a.phase != .night { break }
@@ -2130,6 +2143,7 @@ private func eqPlay(_ gi: Int, _ L: EqLists, _ st: inout EqStats, control: Int =
     }
     if cappedHere { st.capped += 1 }
     if !ok { st.gamesDifferent += 1 }
+    after?(a, b, firstDifference, frozen)
     talentExtraSlot = false
 }
 
@@ -2201,7 +2215,7 @@ func equivEngine() {
         if (gi - from + 1) % 250 == 0 { print("  ... \(gi - from + 1) games, \(st.actions) actions, \(st.beats) beats, different \(st.different), \(Int(Date().timeIntervalSince(t0))) s") }
     }
     for n in st.notes { print("DIFFERENT:", n) }
-    print("games by tier 1...8:", st.tiers[1...8].map { String($0) }.joined(separator: " "), " nights \(st.nights) (highest \(st.maxNight), endless waves \(st.endlessWaves)), won \(st.won), lost \(st.lost), cut short at 3,000 beats \(st.capped)")
+    print("games by tier 1...8:", st.tiers[1...8].map { String($0) }.joined(separator: " "), " nights \(st.nights) (highest \(st.maxNight), endless waves \(st.endlessWaves)), won \(st.won), lost \(st.lost), cut short at 3,000 beats \(st.capped), left where the old engine's night freezes (equiv_night plays those on) \(st.setAside)")
     print("most at once: beat \(st.maxTick), landmarks \(st.maxStones), erasures \(st.maxGaps)")
     print("actions accepted:", st.done.keys.sorted().map { "\($0) \(st.done[$0]!)" }.joined(separator: ", "))
     print("actions refused:", st.refused.keys.sorted().map { "\($0) \(st.refused[$0]!)" }.joined(separator: ", "))
