@@ -23,7 +23,7 @@ pushed there: the session that did this work never had push access. Getting the 
 | `HANDOFF.md` | This file (also in the repository as `docs/HANDOFF.md`). |
 | `archipelingo.bundle` | Git bundle of every ref: `master` and `refs/recovered/*`. |
 | `archipelingo.git/` | The same repository as a bare mirror, for `git push --mirror`. |
-| `all-builds/` | Every installable build ever made, 0.1 to 0.27 (27 IPA files, ad-hoc signed). |
+| `all-builds/` | Every installable build ever made, 0.1 to 0.27 (27 IPA files, ad-hoc signed), all named `Archipelingo-0.N.ipa`. `BUILDS.md` there lists what each was called when it was made. |
 | `word-pipeline/` | Scripts and source lists that generate `Resources/words.txt`. Never in git. Needs WordNet 3.x data files (not included). |
 | `workspace-extras/` | Everything else that belongs to the project and was never in git: an early source snapshot, concept art and mockups, font experiments, raw word data, a toolchain test app, early screenshots. |
 
@@ -36,7 +36,7 @@ parked work that were later redone on `master`. None is needed to build or run t
 ### What does not exist
 
 - **Git history before build 0.20.** The repository was created at 0.20. Builds 0.1 to 0.19 exist as IPA files and one source
-  snapshot (`workspace-extras/unsaid-shore-source.zip`, about build 0.4). Other intermediate source was overwritten in place.
+  snapshot (`workspace-extras/archipelingo-source-early.zip`, from the first week, when the game was called Unsaid Shore). Other intermediate source was overwritten in place.
 - **A Metal build or branch.** All 27 builds link UIKit and Core Graphics and draw on the CPU; none links Metal, MetalKit,
   SpriteKit or SceneKit (checked by inspecting each binary).
 - **A device test record.** Nothing was run on a phone from the build workspace. The owner sideloads and reports.
