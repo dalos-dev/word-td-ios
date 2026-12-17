@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Show that an edit changed only comments and white space.
 
-Usage: tools/same_code.py [REV]   (default HEAD)
+Usage: tools/same_code.py [--semicolons] [REV]   (default HEAD)
 For every Swift file changed since REV, strips comments and all white space outside string literals from both versions and
 compares what is left. Prints one line per file and exits 1 if any differs. White space inside a line never separates two
 tokens that could otherwise join in these sources only if it sits between two word characters, so a single space is kept there.
@@ -21,6 +21,8 @@ def string_end(src, i):
         else: j += 1
     return j + 1
 
+SEMI = False
+
 def strip(src):
     out, i, n = [], 0, len(src)
     while i < n:
@@ -33,9 +35,9 @@ def strip(src):
             j = src.find('\n', i); i = n if j < 0 else j
         elif src.startswith('/*', i):
             i = src.index('*/', i + 2) + 2
-        elif c.isspace():
+        elif c.isspace() or (SEMI and c == ';'):
             j = i
-            while j < n and src[j].isspace(): j += 1
+            while j < n and (src[j].isspace() or (SEMI and src[j] == ';')): j += 1
             prev = out[-1][-1] if out else ''
             nxt = src[j] if j < n else ''
             if (prev.isalnum() or prev == '_') and (nxt.isalnum() or nxt == '_'): out.append(' ')
@@ -44,7 +46,9 @@ def strip(src):
             out.append(c); i += 1
     return ''.join(out)
 
-rev = sys.argv[1] if len(sys.argv) > 1 else 'HEAD'
+argv = [a for a in sys.argv[1:] if a != '--semicolons']
+SEMI = '--semicolons' in sys.argv      # also treat a statement separator `;` as white space (a line break replaces it)
+rev = argv[0] if argv else 'HEAD'
 files = [f for f in subprocess.run(['git', 'diff', '--name-only', rev, '--', '*.swift'], capture_output=True, text=True).stdout.split() ]
 bad = 0
 for f in files:

@@ -1194,6 +1194,9 @@ final class Game {
                 let tObj = held.kindCode == UInt8(ascii: "W") || held.powerBits & Signature.lure.bit != 0
                 if (sObj && !tObj) || (sObj == tObj && s.hp < held.hp) { tg = s }
             }
+            // An erasure that comes in on a landmark's own tile steps off it northward and strikes from there. On the top
+            // row that step leads off the map, and it used to stand there for ever: it strikes the landmark under it.
+            if tg == nil && r == 0 && c >= 0 && c < COLS { tg = grid[c] }
             if let s = tg {
                 var blow = g.atk
                 // a wave that drags on turns ugly: no stalemates
@@ -1255,11 +1258,14 @@ final class Game {
                 }
             }
             else if walk(step.c, step.r) { g.p = step }
-            else if "#Tw~osg".utf8.contains(ch) && step.c >= 0 && step.r >= 0 && step.c < COLS && step.r < ROWS {
+            else if ch == UInt8(ascii: "X") { g.p = step }
+            else if step.c >= 0 && step.r >= 0 && step.c < COLS && step.r < ROWS {
+                // whatever else is in the way is unmade: rock, trees, water, the stores, and a tile that is none of the
+                // ten (a damaged save can hold one; an erasure used to stand before it for ever)
                 let left = (blockHP[step] ?? 24) - g.atk
                 blockHP[step] = left
                 if left <= 0 { island.g[step.r][step.c] = "."; changed = true; terrainVersion += 1; b.add(.unmade(cell: step)) }
-            } else if ch == UInt8(ascii: "X") { g.p = step }
+            }
         }
         if b.sawDead { gaps.removeAll { $0.dead } }
         if changed { rebearing(); self.dist = distances().steps }
