@@ -144,7 +144,8 @@ func runTests() {
     var dual = 0
     for (w, e) in lex.entries where e.0 != "-" && e.1 != 0 { dual += 1; if dual < 4 { print("both roles:", w) } }
     check(dual == 0, "every word has exactly one role (\(dual) have two)")
-    check(lex.isStone("bear") && lex.isStone("anchor") && lex.isStone("torch") && !lex.isStone("run") && lex.isTelling("run") && !lex.isStone("cold") && lex.isTelling("burn"), "roles follow common use")
+    check(lex.isStone("bear") && lex.isStone("anchor") && lex.isStone("torch") && !lex.isStone("run") && lex.isTelling("run") && !lex.isStone("cold") && lex.isTelling("burn"),
+        "roles follow common use")
     check(!lex.isWord("ox") && !lex.isWord("at") && lex.isStone("sea"), "three-letter minimum")
 
     let gm = Game(lex: lex, word: "compass", seed: 1)
@@ -169,7 +170,8 @@ func runTests() {
     // walled in: gaps with no route unmake what blocks them
     let g3 = Game(lex: lex, word: "tide", seed: 2)
     var mid: Cell? = nil
-    find: for r in 2..<(ROWS - 2) { for c in 6..<(COLS - 6) { if g3.isOpen(c, r) && fourWays.allSatisfy({ g3.at(c + $0.0, r + $0.1) == "." }) { mid = Cell(c, r); break find } } }
+    find: for r in 2..<(ROWS - 2) { for c in 6..<(COLS - 6) { if g3.isOpen(c, r) && fourWays.allSatisfy({ g3.at(c + $0.0, r + $0.1) == "." }) { mid = Cell(c, r)
+        break find } } }
     let m = need(mid, "tide has no open tile with four open neighbours")
     for a_ in -1...1 { for b_ in -1...1 where !(a_ == 0 && b_ == 0) { g3.island.g[m.r + b_][m.c + a_] = "#" } }
     g3.rack = Array("sand"); check(g3.place("sand", m.c, m.r) == nil, "sand")
@@ -190,7 +192,8 @@ func runTests() {
         }
     }
     check(worstWords >= Game.minWords && worstFighters >= Game.minFighters, "every drawn rack is playable (worst \(worstWords) words, \(worstFighters) fighters)")
-    print("racks: of 12000 raw draws", deadRaw, "spell nothing and", noFighterRaw, "spell nothing that attacks; of 12000 real draws the worst spells", worstWords, "words,", worstFighters, "that attack")
+    print("racks: of 12000 raw draws", deadRaw, "spell nothing and", noFighterRaw, "spell nothing that attacks; of 12000 real draws the worst spells",
+        worstWords, "words,", worstFighters, "that attack")
     // a new letter bought with tar keeps the rack valid, and a night always ends
     let ge = Game(lex: lex, word: "sea", seed: 5); ge.rack = Array("sand"); _ = ge.place("sand", ge.island.paths[0][3].c, ge.island.paths[0][3].r)
     ge.beginNight(); var beats = 0
@@ -244,7 +247,8 @@ func runTests() {
     var tarTile: Cell? = nil
     for r in 0..<ROWS { for c in 0..<COLS where gm2.at(c, r) == "o" && tarTile == nil { tarTile = Cell(c, r) } }
     var twoAway: Cell? = nil
-    if let t = tarTile { for (a_, b_) in [(2, 0), (-2, 0), (0, 2), (0, -2), (2, 1), (-2, 1), (1, 2), (1, -2)] where gm2.isOpen(t.c + a_, t.r + b_) && twoAway == nil { twoAway = Cell(t.c + a_, t.r + b_) } }
+    if let t = tarTile { for (a_, b_) in [(2, 0), (-2, 0), (0, 2), (0, -2), (2, 1), (-2, 1), (1, 2), (1, -2)] where gm2.isOpen(t.c + a_,
+        t.r + b_) && twoAway == nil { twoAway = Cell(t.c + a_, t.r + b_) } }
     if let p2 = twoAway {
         gm2.rack = Array("sand"); check(gm2.place("sand", p2.c, p2.r) == nil, "place sand two tiles from tar")
         let st = landmark(gm2, p2.c, p2.r)
@@ -271,19 +275,23 @@ func runTests() {
     check(gh.tell("sharp", hp0[3].c, hp0[3].r) == "full" && !oak.has(.pierce), "a third modifier is refused")
     let oak2 = landmark(need(Game.restore(lex: lex, from: gh.snapshot()), "the save does not restore"), hp0[3].c, hp0[3].r)
     check(oak2.has(.healer) && oak2.has(.burn) && oak2.heal == oak.heal && oak2.atk == oak.atk, "powers survive saving")
-    check(powerOf("embers") == .burn && powerOf("healed") == .healer && powerOf("wolf") == .reap && powerOf("snake") == .poison && powerOf("wave") == .push, "powers come from the word list")
+    check(powerOf("embers") == .burn && powerOf("healed") == .healer && powerOf("wolf") == .reap && powerOf("snake") == .poison && powerOf("wave") == .push,
+        "powers come from the word list")
     // the economy: salt buys letters, tar mends, hints cost salt
     let ge3 = Game(lex: lex, word: "tide", seed: 3); let n0 = ge3.rack.count
     for k in ["tar", "salt", "glass"] { ge3.res[k] = 0 }
     check(!ge3.buyRack() && !ge3.buyHarvest() && !ge3.openDraft(), "nothing to spend, nothing bought")
     ge3.res["salt"] = 100; ge3.res["glass"] = 100
-    check(ge3.rackCost == 50 && ge3.buyRack() && ge3.rackSize == 12 && ge3.rack.count == n0 + 2 && ge3.res["salt"] == 50 && ge3.rackCost == 100, "timber adds two tiles to the rack, at the reference price")
+    check(ge3.rackCost == 50 && ge3.buyRack() && ge3.rackSize == 12 && ge3.rack.count == n0 + 2 && ge3.res["salt"] == 50 && ge3.rackCost == 100,
+        "timber adds two tiles to the rack, at the reference price")
     let ha = ge3.harvestAmount
     check(ge3.buyHarvest() && ge3.harvestAmount == ha + 1, "timber raises the harvest")
     ge3.res["tar"] = 5
-    check(ge3.hintCost == 0 && ge3.payHint(free: false) && ge3.res["tar"] == 5 && ge3.hintCost == 5 && ge3.payHint(free: false) && ge3.res["tar"] == 0 && !ge3.payHint(free: false), "the first hint is free, then hints cost ink")
+    check(ge3.hintCost == 0 && ge3.payHint(free: false) && ge3.res["tar"] == 5 && ge3.hintCost == 5 && ge3.payHint(free: false) && ge3.res["tar"] == 0 && !ge3.payHint(free: false),
+        "the first hint is free, then hints cost ink")
     check(ge3.openDraft() && ge3.relicOffer.count == 3 && ge3.res["glass"] == 80, "shells lay out three curios")
-    check(ge3.rerollCost == 0 && ge3.reroll() && ge3.rerollCost == 1 && ge3.reroll() && ge3.rerollCost == 2 && ge3.relicOffer.count == 3, "the first reroll of the day is free, then 1, 2, 4")
+    check(ge3.rerollCost == 0 && ge3.reroll() && ge3.rerollCost == 1 && ge3.reroll() && ge3.rerollCost == 2 && ge3.relicOffer.count == 3,
+        "the first reroll of the day is free, then 1, 2, 4")
     let chosen = ge3.relicOffer[0]
     check(ge3.pickRelic(0) && ge3.relics == [chosen] && ge3.relicOffer.isEmpty, "one curio is kept")
     // a line makes its landmarks stronger without leaving them hurt
@@ -299,7 +307,8 @@ func runTests() {
     // harvesters work at night, and only harvesters
     let gh2 = Game(lex: lex, word: "tide", seed: 5)
     var near: Cell? = nil
-    for r in 0..<ROWS { for c in 0..<COLS where near == nil && gh2.isOpen(c, r) && !gh2.gather(c: c, r: r, reach: 3, cap: 9).isEmpty && gh2.gather(c: c, r: r, reach: 3, cap: 9).values.reduce(0, +) > 0 { near = Cell(c, r) } }
+    for r in 0..<ROWS { for c in 0..<COLS where near == nil && gh2.isOpen(c, r) && !gh2.gather(c: c, r: r, reach: 3, cap: 9).isEmpty && gh2.gather(c: c,
+        r: r, reach: 3, cap: 9).values.reduce(0, +) > 0 { near = Cell(c, r) } }
     if let q = near {
         gh2.rack = Array("ironoak"); _ = gh2.place("iron", q.c, q.r)
         var far: Cell? = nil
@@ -319,9 +328,12 @@ func runTests() {
     let gc = Game(lex: lex, word: "tide", seed: 8); let cp = gc.island.paths[0]
     gc.rack = Array("rosehard"); check(gc.place("rose", cp[3].c, cp[3].r) == nil, "place rose")
     let rose = landmark(gc, cp[3].c, cp[3].r); let th0 = rose.thorn
-    check(rose.has(.thorns) && gc.tell("hard", cp[3].c, cp[3].r) == nil && rose.syn(.bastion) && rose.thorn == th0 * 2 && rose.combos.contains(.bastion), "HARD on ROSE makes Bastion and doubles its thorns")
-    let k1 = stoneKey(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), k0 = stoneKey(kind: rose.kind, powers: [.thorns], combos: [], bearing: false)
-    let art1 = renderStone(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), art0 = renderStone(kind: rose.kind, powers: [.thorns], combos: [], bearing: false)
+    check(rose.has(.thorns) && gc.tell("hard", cp[3].c, cp[3].r) == nil && rose.syn(.bastion) && rose.thorn == th0 * 2 && rose.combos.contains(.bastion),
+        "HARD on ROSE makes Bastion and doubles its thorns")
+    let k1 = stoneKey(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), k0 = stoneKey(kind: rose.kind, powers: [.thorns],
+        combos: [], bearing: false)
+    let art1 = renderStone(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), art0 = renderStone(kind: rose.kind,
+        powers: [.thorns], combos: [], bearing: false)
     check(k1 != k0 && art1.px != art0.px, "a modified stone looks different")
     var looks = Set<[UInt8]>()
     for p in Signature.allCases { looks.insert(renderStone(kind: "W", powers: [p], combos: [], bearing: false).px) }
@@ -350,7 +362,10 @@ func runTests() {
     ge5.night = 5; ge5.beginNight(); var sawBoss = ge5.bossTonight
     while ge5.phase == .night { _ = ge5.nightTick(); if ge5.gaps.contains(where: { $0.kind == 3 }) { sawBoss = true } }
     check(sawBoss, "a boss comes on the fifth night")
-    if ge5.phase == .won { ge5.stayOn(); check(ge5.phase == .dawn && ge5.endless, "an island can be held past five nights"); ge5.nextDay(); check(ge5.night == NIGHTS + 1 && ge5.phase == .night && ge5.place("oak", 0, 0) != nil, "past the last wave the next comes at once, with no building") }
+    if ge5.phase == .won { ge5.stayOn()
+        check(ge5.phase == .dawn && ge5.endless, "an island can be held past five nights")
+        ge5.nextDay()
+        check(ge5.night == NIGHTS + 1 && ge5.phase == .night && ge5.place("oak", 0, 0) != nil, "past the last wave the next comes at once, with no building") }
     // every power is reachable from real words
     var seenPowers = Set<Signature>(); for (_, p) in lexPowers { seenPowers.insert(p) }
     check(seenPowers.count == Signature.allCases.count, "every power has words (\(seenPowers.count) of \(Signature.allCases.count))")
@@ -374,7 +389,8 @@ func stress() {
     }
     let n = lex.stoneWords.count
     print("islands", n, "fallbacks", fallback)
-    print(String(format: "first try %.1f%%, most retries %d, %.2f ms each, shortest route %d, fewest open tiles %d", 100 * Double(first) / Double(n), maxAttempt, 1000 * Date().timeIntervalSince(t0) / Double(n), minRoute, minOpen))
+    print(String(format: "first try %.1f%%, most retries %d, %.2f ms each, shortest route %d, fewest open tiles %d", 100 * Double(first) / Double(n),
+        maxAttempt, 1000 * Date().timeIntervalSince(t0) / Double(n), minRoute, minOpen))
     for t in 1...8 { print("  tier", t, "words", tierN[t], String(format: "lanes %.2f", Double(laneSum[t]) / Double(max(1, tierN[t])))) }
 }
 
@@ -397,10 +413,13 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
             let q = Cell(p.c + dc, p.r + dr)
             if gm.isOpen(q.c, q.r) && !seen.contains(q) { seen.insert(q); out.append(q) }
         } } } }
-        for s in gm.stones { for (a, b) in fourWays { let q = Cell(s.c + a, s.r + b); if gm.isOpen(q.c, q.r) && !seen.contains(q) { seen.insert(q); out.append(q) } } }
+        for s in gm.stones { for (a, b) in fourWays { let q = Cell(s.c + a, s.r + b)
+            if gm.isOpen(q.c, q.r) && !seen.contains(q) { seen.insert(q)
+            out.append(q) } } }
         // and a few tiles that reach something worth harvesting
         var nodeTiles: [Cell] = []
-        for r in 0..<ROWS { for c in 0..<COLS where gm.isOpen(c, r) && nodeTiles.count < 40 && gm.gather(c: c, r: r, reach: 3, cap: 9).values.reduce(0, +) >= 3 { nodeTiles.append(Cell(c, r)) } }
+        for r in 0..<ROWS { for c in 0..<COLS where gm.isOpen(c, r) && nodeTiles.count < 40 && gm.gather(c: c, r: r, reach: 3, cap: 9).values.reduce(0,
+            +) >= 3 { nodeTiles.append(Cell(c, r)) } }
         let extra = nodeTiles.isEmpty ? [] : [nodeTiles[0], nodeTiles[nodeTiles.count / 2], nodeTiles[nodeTiles.count - 1]]
         if out.count <= 9 { return out + extra }
         var pick: [Cell] = []
@@ -480,12 +499,15 @@ func balance(_ args: [String]) {
         let t = wordTier(w)
         if byTier[t].count < per { byTier[t].append(w) }
     }
-    for (name, maxLen, spend, mods) in [("short words, no spending", 4, false, false), ("any words, no spending", 9, false, false), ("any words, spending, modifiers", 9, true, true)] {
+    for (name, maxLen, spend, mods) in [("short words, no spending", 4, false, false), ("any words, no spending", 9, false, false),
+        ("any words, spending, modifiers", 9, true, true)] {
         var line = "  " + name + ":"
         let tiers = (ProcessInfo.processInfo.environment["TIERS"] ?? "1,2,3,4,5,6,7,8").split(separator: ",").compactMap { Int($0) }
         for t in tiers {
             var won = 0, reach = 0
-            for w in byTier[t] { let g = playExpert(lex, w, maxLen: maxLen, spend: spend, mods: mods); if g.phase == .won { won += 1; reach += NIGHTS * 10 + 10 } else { reach += g.night * 10 } }
+            for w in byTier[t] { let g = playExpert(lex, w, maxLen: maxLen, spend: spend, mods: mods)
+                if g.phase == .won { won += 1
+                reach += NIGHTS * 10 + 10 } else { reach += g.night * 10 } }
             line += "  \(t):\(won) n\(reach / max(1, byTier[t].count))"
         }
         print(line + "  of \(per) (n = mean wave reached x10; \(NIGHTS * 10 + 10) = charted)   gathered \(expertGained * 10 / max(1, expertGames)) /10")
@@ -506,7 +528,8 @@ func trace(_ word: String) {
             // beside an existing landmark if there is one, else near the middle of the first path
             var spot: Cell? = nil
             for s in gm.stones { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
-            if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]; for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
+            if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]
+                for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
             if let t = spot { _ = gm.place(w, t.c, t.r) }
         }
         let n = gm.night
