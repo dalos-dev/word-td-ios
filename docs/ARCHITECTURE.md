@@ -9,9 +9,9 @@
                                      ▼    │ state
                                Core/Game.swift (rules)
                                      │
-            Core/Island.swift (the map)      Core/Words.swift, Signature.swift (what words are and do)
+            Core/Island.swift (the map)      Core/Words.swift, Powers.swift (what words are and do)
                                      │
-   painters: Ground, MapArt, StoneArt, ErasureArt, Decor, Strand  ──▶  Canvas (pixels)  ──▶  images named in commands
+   painters: Ground, MapArt, LandmarkArt, ErasureArt, Decor, Archipelago  ──▶  Canvas (pixels)  ──▶  images named in commands
 ```
 
 Everything in `Core/` is plain Swift with Foundation only. It never calls the platform. The platform layer does three things:
@@ -25,12 +25,12 @@ feed touches and elapsed time in, draw the command list that comes out, and stor
 | `Core/Game.swift` | `Game`: one island in play. Rack, landmarks, erasures, resources, purchases, phases, `nightTick()`, save and restore. |
 | `Core/Island.swift` | `generateIsland(word)`: deterministic map and lanes for a word. `Cell`, `Island`. |
 | `Core/Words.swift` | `Lexicon`: the word list, word kinds, which words a rack can spell. |
-| `Core/Signature.swift` | Powers, combinations, curios, erasure kinds and factions. |
+| `Core/Powers.swift` | Powers, combinations, curios, erasure kinds and factions. |
 | `Core/Canvas.swift` | Pixel buffer and primitive drawing. |
 | `Core/Ground.swift`, `MapArt.swift` | The island picture. |
-| `Core/StoneArt.swift`, `StoneFont.swift`, `ErasureArt.swift` | Sprites. `StoneFont.swift` is generated letter data. |
+| `Core/LandmarkArt.swift`, `LandmarkFont.swift`, `ErasureArt.swift` | Sprites. `LandmarkFont.swift` is generated letter data. |
 | `Core/Decor.swift` | Backdrops. |
-| `Core/Strand.swift` | The Archipelago chart of all words. |
+| `Core/Archipelago.swift` | The Archipelago chart of all words. |
 
 ## A frame
 
@@ -64,23 +64,21 @@ strings `"salt"`, `"tar"`, `"glass"`.
 
 ## Glossary: names in the code and what players see
 
-Earlier builds used other names. Types were renamed; these remain:
+Code and game now use the same words for landmarks, erasures, curios, powers and the Archipelago. What still differs:
 
 | In code | In the game |
 |---|---|
-| `stones`, `stone(c, r)`, `renderStone`, `StoneArt` | landmarks |
-| `gaps` | erasures |
 | `"salt"`, `"tar"`, `"glass"` (resource keys) | Timber, Ink, Shells |
-| `relic`, `Relic` | curio |
-| `Strand` | the Archipelago |
-| `Signature` | a power |
+| string keys in the save file: `"stones"`, `"relics"`, `"offer"`, ... | landmarks, curios, the curio draft |
 | `Synergy` | a combination of two powers |
 | `night` | a wave |
 | `tell(word, c, r)` | give a modifier word to a landmark |
 | kind letters `N`, `K`, `T`, `W`, `S`, `R`, `D`, `H`, `B`, `X` | what sort of noun a word is; `N` is a harvester |
+| `Curio` case names such as `whetstone`, `lodestone` | each curio's own name; the case name is its save-file value |
+| test commands `equiv_strand`, bench cases `strand_*`, `stone_*` | names of checks and benchmark cases, kept so recorded figures stay comparable |
+| `RefGame`, `RefLandmark`, ... in `Linux/equiv/` | frozen copies of old code, renamed along with the rest |
 
-The resource keys cannot be renamed without a save-format migration. The others can, as a mechanical change checked by
-`tools/golden.sh`.
+The string keys cannot change without a save-format migration.
 
 ## Where the size is
 

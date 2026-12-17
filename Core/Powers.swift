@@ -6,7 +6,7 @@ import Foundation
 /// What a word does because of what it means. Every word's power comes from the word list, where it was worked out
 /// from the word's meaning (what kind of thing a noun is, what a verb does, what an adjective describes).
 /// A noun with a power is a stone that has it; a verb or adjective with a power lends it to the stone it is dropped on.
-enum Signature: String, CaseIterable {
+enum Power: String, CaseIterable {
     case burn, poison, slow, toll, pierce, blast, chain, push, haste, far, volley, reap, rage, leech
     case armour, thorns, regen, lure, healer, feed, inspire, light, weaken, tool, wealth, grow, curse
 
@@ -87,8 +87,8 @@ enum Signature: String, CaseIterable {
 }
 
 /// Word -> power, filled from the word list when it is read.
-var lexPowers: [String: Signature] = [:]
-func powerOf(_ w: String) -> Signature? { return lexPowers[w] }
+var lexPowers: [String: Power] = [:]
+func powerOf(_ w: String) -> Power? { return lexPowers[w] }
 
 /// Two powers on one stone that do more together than apart. Found by trying: a stone's own power and the modifiers
 /// dropped on it. Each has a name, a rule of its own and its own trim on the stone.
@@ -96,7 +96,7 @@ enum Synergy: String, CaseIterable {
     case blight, inferno, miasma, shockwave, plague, icicle, steam, deepFreeze, conductor, storm, frenzy, executioner
     case bastion, briar, wellspring, hearth, lighthouse, evergreen, bounty, warcry, knell, harvestMoon
 
-    var pair: (Signature, Signature) {
+    var pair: (Power, Power) {
         switch self {
         case .blight: return (.burn, .poison); case .inferno: return (.burn, .blast); case .miasma: return (.poison, .blast)
         case .shockwave: return (.push, .blast); case .plague: return (.poison, .volley); case .icicle: return (.slow, .pierce)
@@ -153,7 +153,7 @@ enum Synergy: String, CaseIterable {
 }
 
 /// A curio: something salvaged that changes the whole island for the rest of the stay. Bought with shells, one picked from three.
-enum Relic: String, CaseIterable {
+enum Curio: String, CaseIterable {
     case spyglass, ballast, sheathing, bell, wreckersLuck, whetstone, blotter, lodestone, oilskin, signalFlags, luckyCoin, almanac
     case poetic, skewering, vulgar, obscene, nomadic, replenishing
     var name: String {

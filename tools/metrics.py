@@ -15,13 +15,13 @@ its name appearing (a protocol requirement, an enum case reached through allCase
 must be proved by deleting it, compiling both targets and running tools/golden.sh check; docs/QUALITY_AUDIT.md
 records which ones have been.
 
-Scopes: Core = Core/*.swift, Linux = Linux/*.swift, iOS = iOS/*.swift. Core/StoneFont.swift is generated letter data
+Scopes: Core = Core/*.swift, Linux = Linux/*.swift, iOS = iOS/*.swift. Core/LandmarkFont.swift is generated letter data
 and is left out of the duplicate, magic-number and long-line metrics (it is still counted in lines-total)."""
 import glob, os, re, sys
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GENERATED = {'Core/StoneFont.swift'}
+GENERATED = {'Core/LandmarkFont.swift'}
 LONG_LINE = 160      # characters
 LONG_FUNC = 60       # lines, declaration to closing brace inclusive
 COMPLEX = 20         # decision points + 1

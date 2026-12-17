@@ -1,21 +1,21 @@
 // The landmark sprite: an ivory letter-stone with the word's first letter carved in, tinted by its powers, with one seal per
-// power set into its front face. ("Stone" is the earlier name for a landmark.)
+// power set into its front face.
 
 import Foundation
 
 /// A stone's picture is built, not chosen. Its kind gives the silhouette; every power it has, its own or lent by a
 /// modifier, adds one mark in its own place, so any set of powers makes a stone that looks like nothing but itself.
 /// A combo adds its own trim. Drawn once per distinct stone and kept.
-let STONE_W = 30, STONE_H = 36, STONE_OX = 5, STONE_OY = 9      // the 20x25 body sits here in the picture
+let LANDMARK_W = 30, LANDMARK_H = 36, LANDMARK_OX = 5, LANDMARK_OY = 9      // the 20x25 body sits here in the picture
 
-func stoneKey(kind: Character, powers: [Signature], combos: [Synergy], bearing: Bool, kin: Bool = false, letter: Character = "a") -> String {
+func landmarkKey(kind: Character, powers: [Power], combos: [Synergy], bearing: Bool, kin: Bool = false, letter: Character = "a") -> String {
     return (kin ? "st-kin-" : "st-") + "\(kind)\(letter)-" + powers.map { $0.rawValue }.sorted().joined(separator: ".") + "-" + combos.map { $0.rawValue }.sorted().joined(separator: ".") + (bearing ? "-b" : "")
 }
 
-func renderStone(kind: Character, powers: [Signature], combos: [Synergy], bearing: Bool, kin: Bool = false, letter: Character = "a") -> Canvas {
-    let cv = Canvas(clear: STONE_W, STONE_H)
+func renderLandmark(kind: Character, powers: [Power], combos: [Synergy], bearing: Bool, kin: Bool = false, letter: Character = "a") -> Canvas {
+    let cv = Canvas(clear: LANDMARK_W, LANDMARK_H)
     let has = Set(powers)
-    func p(_ x: Int, _ y: Int, _ c: UInt32) { cv.set(STONE_OX + x, STONE_OY + y, RGB(c)) }
+    func p(_ x: Int, _ y: Int, _ c: UInt32) { cv.set(LANDMARK_OX + x, LANDMARK_OY + y, RGB(c)) }
     let harvest = kind == "N"
     // an ivory letter-stone, kin to the tiles on the rack; a harvester is built of timber instead
     let hi: UInt32 = harvest ? 0xc9a476 : 0xf3ecd6, top: UInt32 = harvest ? 0xa98660 : 0xe2d8ba
@@ -27,7 +27,7 @@ func renderStone(kind: Character, powers: [Signature], combos: [Synergy], bearin
     if has.contains(.wealth) { out = 0x8a6a14 }
     if let c = combos.first { out = c.colour; outD = RGB(c.colour).shade(0.6).hex }
     if bearing { ink = 0x7a4406; out = 0xc8922a; outD = 0x8a5f14 }
-    let tintOf: [(Signature, UInt32)] = [(.burn, 0x8a4a34), (.slow, 0x5f8fae), (.poison, 0x5c7a4a), (.armour, 0x8a96a2), (.light, 0xa8923c), (.weaken, 0x3d3654),
+    let tintOf: [(Power, UInt32)] = [(.burn, 0x8a4a34), (.slow, 0x5f8fae), (.poison, 0x5c7a4a), (.armour, 0x8a96a2), (.light, 0xa8923c), (.weaken, 0x3d3654),
                                          (.regen, 0x58804e), (.rage, 0x7a3a34), (.leech, 0x6a3a5a), (.chain, 0x4a5a86), (.wealth, 0x9a7e2c), (.feed, 0x8f7a4a), (.healer, 0x5a9070), (.push, 0x4f7f9a), (.curse, 0x4a2f5a)]
     let tints = tintOf.filter { has.contains($0.0) }.map { $0.1 }
     func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
@@ -76,7 +76,7 @@ func renderStone(kind: Character, powers: [Signature], combos: [Synergy], bearin
         }
     }
     // the letter, cut into the top face: dark in the cut, a bright edge below and to the right of it
-    if let rows = stoneFont[Character(String(letter).uppercased())] {
+    if let rows = landmarkFont[Character(String(letter).uppercased())] {
         let gw = rows[0].count, gh = min(rows.count, 12)
         let ox = (20 - gw) / 2, oy = 3
         var on = Set<Int>()
@@ -89,7 +89,7 @@ func renderStone(kind: Character, powers: [Signature], combos: [Synergy], bearin
     for (x, h) in [(0, 2), (1, 1), (4, 1), (9, 1), (15, 1), (18, 2), (19, 1)] { for j in 0..<h { p(x, 24 - j, j == h - 1 ? 0x979e69 : 0x727a52) } }
     // every power the landmark has is a seal set into its front face: one shape and one colour each, always in the same
     // place, so a glance along a row of landmarks reads what each can do
-    let order = Signature.allCases.filter { has.contains($0) }
+    let order = Power.allCases.filter { has.contains($0) }
     let shown = Array((powers.prefix(1).filter { has.contains($0) } + order.filter { $0 != powers.first }).prefix(3))
     let x0 = shown.count == 1 ? 7 : shown.count == 2 ? 4 : 1
     for (n, pw) in shown.enumerated() {
@@ -110,7 +110,7 @@ func renderStone(kind: Character, powers: [Signature], combos: [Synergy], bearin
 }
 
 /// One small shape per power, five pixels square.
-let sealGlyph: [Signature: [String]] = [
+let sealGlyph: [Power: [String]] = [
     .burn: ["..#..", ".#...", ".##.#", "#####", ".###."], .poison: ["..#..", ".###.", "#####", "#####", ".###."],
     .slow: ["#.#.#", ".###.", "#####", ".###.", "#.#.#"], .toll: [".###.", ".###.", ".###.", "#####", "..#.."],
     .pierce: ["..#..", ".###.", "#.#.#", "..#..", "..#.."], .blast: [".#.#.", "#####", ".###.", "#####", ".#.#."],

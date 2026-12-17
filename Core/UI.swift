@@ -115,7 +115,7 @@ let shoreWords = ["tide", "sea", "tar", "net", "oar", "salt", "sand", "reef", "e
 final class App {
     let lex: Lexicon
     let storage: Storage
-    enum Screen { case logbook, chart, play, strand }
+    enum Screen { case logbook, chart, play, archipelago }
     enum DragItem { case word, free(String), move(Cell), tile(Int) }
     /// Small moving touches: rings, flashes, rising labels.
     private struct Fx { var kind: Int; var x: Double; var y: Double; var t0: Double; var dur: Double; var s: String }
@@ -144,21 +144,21 @@ final class App {
     private var liveRoutesFor: Cell? = nil
     private var pills: [(Double, Double, Int)] = []
     // the Strand
-    private var strand: Strand? = nil
-    private var strandCanvas: Canvas? = nil
-    private var strandKept = -1
-    private var strandVersion = 0
-    private var strandPick: Int? = nil
-    private var strandT: (Double, Double, Double) = (1, 0, 0)
+    private var archipelago: Archipelago? = nil
+    private var archipelagoCanvas: Canvas? = nil
+    private var archipelagoKept = -1
+    private var archipelagoVersion = 0
+    private var archipelagoPick: Int? = nil
+    private var archipelagoT: (Double, Double, Double) = (1, 0, 0)
     /// Where the archipelago chart is looking: screen pixels per word, and the word at the centre of the view.
-    private var strandZoom = 1.0, strandCX = Double(Strand.W) / 2, strandCY = Double(Strand.H) / 2
-    private var strandViewKey = ""
-    private var strandViewVersion = 0
-    private var strandPanning = false, strandMoved = false
-    private var strandLast = (0.0, 0.0)
-    static let strandMaxZoom = 64.0
+    private var archipelagoZoom = 1.0, archipelagoCX = Double(Archipelago.W) / 2, archipelagoCY = Double(Archipelago.H) / 2
+    private var archipelagoViewKey = ""
+    private var archipelagoViewVersion = 0
+    private var archipelagoPanning = false, archipelagoMoved = false
+    private var archipelagoLast = (0.0, 0.0)
+    static let archipelagoMaxZoom = 64.0
     /// True while a finger is moving something, so the screen redraws at full rate.
-    var interacting: Bool { return dragging || (strandPanning && strandMoved) }
+    var interacting: Bool { return dragging || (archipelagoPanning && archipelagoMoved) }
     private var pausedBeforeMenu = false
     /// The day last saved for the island in play, so a closed app can pick it up again.
     private var runSnap: [String: Any]? = nil
@@ -217,7 +217,7 @@ final class App {
     /// What a run adds to the record: longest line, most curios, nights held, score.
     private func noteRun(_ g: Game, nightOver: Bool) {
         tally["line"] = max(tally["line"] ?? 0, g.longestLine)
-        tally["curios"] = max(tally["curios"] ?? 0, g.relics.count)
+        tally["curios"] = max(tally["curios"] ?? 0, g.curios.count)
         if nightOver {
             tally["nights"] = max(tally["nights"] ?? 0, g.phase == .lost ? g.night - 1 : g.night)
             tally["score"] = max(tally["score"] ?? 0, g.score)
@@ -278,7 +278,7 @@ final class App {
     /// Every word has one role, fixed by the dictionary: nouns stand as stones, other words modify a stone.
     private var asModifier: Bool {
         if armedFree != nil || word.isEmpty || !lex.isTelling(word) { return false }
-        return !lex.isStone(word)
+        return !lex.isLandmark(word)
     }
     private var dragIsModifier: Bool {
         if case .word? = dragItem { return asModifier }
@@ -362,7 +362,7 @@ final class App {
     // ---- saving ----
     private func load() {
         guard let d = storage.read(), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
-        unlocked = (o["unlocked"] as? [String] ?? []).filter { lex.isStone($0) }
+        unlocked = (o["unlocked"] as? [String] ?? []).filter { lex.isLandmark($0) }
         loadout = (o["loadout"] as? [String] ?? []).filter { unlocked.contains($0) }
         offerSeed = o["offerSeed"] as? Int ?? 1
         seenHelp = o["seenHelp"] as? Bool ?? false
@@ -408,8 +408,8 @@ final class App {
         guard screen == .play, let g = game else { return nil }       // logbook and word picker always offer islands and Back
         switch g.phase {
         case .day:
-            if !g.stones.isEmpty { return nil }                       // Begin night is live
-            if !g.freeStones.isEmpty { return nil }                   // a free stone can be placed
+            if !g.landmarks.isEmpty { return nil }                       // Begin night is live
+            if !g.freeLandmarks.isEmpty { return nil }                   // a free stone can be placed
             var open = false
             for r in 0..<ROWS { for c in 0..<COLS where g.isOpen(c, r) { open = true } }
             if !open { return "no open tile" }
@@ -424,12 +424,12 @@ final class App {
         var rng = RNG(UInt64(offerSeed) &* 7717)
         var out: [String] = []
         let targets: [[Int]] = [[1], [2], [3], [4], [5, 6], [7, 8]]
-        let pool = shoreWords.filter { lex.isStone($0) }
+        let pool = shoreWords.filter { lex.isLandmark($0) }
         for ts in targets {
             let fit = pool.filter { ts.contains(wordTier($0)) && !out.contains($0) && !unlocked.contains($0) }
             if !fit.isEmpty { out.append(fit[rng.int(fit.count)]); continue }
             for _ in 0..<4000 {
-                let w = lex.stoneWords[rng.int(lex.stoneWords.count)]
+                let w = lex.landmarkWords[rng.int(lex.landmarkWords.count)]
                 if ts.contains(wordTier(w)) && w.count >= 3 && w.count <= 7 && !out.contains(w) { out.append(w); break }
             }
         }
@@ -543,10 +543,10 @@ final class App {
         return (x, y, ww, h)
     }
     /// A letter tile. `stone` draws it as a carved stone face, the way a placed word shows its first letter.
-    private func tile(_ ch: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, size: Double, stone: Bool = false, shadow sh: Bool = true) {
+    private func tile(_ ch: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, size: Double, landmark: Bool = false, shadow sh: Bool = true) {
         let lip = max(3, (h * 0.1).rounded())
         if sh { shadow(x, y, w, h, 0.32) }
-        if stone {
+        if landmark {
             rect(x, y, w, h, 0x1d2836, 1, r: UI.radius)
             rect(x + 1, y + 1, w - 2, h - lip - 3, 0x596777, 1, r: 3)
             rect(x + 2, y + 1, w - 4, 1, 0x8794a0, 0.9)
@@ -634,10 +634,10 @@ final class App {
     }
     func touchDown(_ x: Double, _ y: Double) {
         downAt = (x, y); dragging = false; dragItem = nil
-        strandPanning = false; strandMoved = false
-        if screen == .strand && !showHelp {
+        archipelagoPanning = false; archipelagoMoved = false
+        if screen == .archipelago && !showHelp {
             // a touch on the chart itself (not on a button over it) may become a pan
-            if let h = hits.last(where: { x >= $0.0 && y >= $0.1 && x < $0.0 + $0.2 && y < $0.1 + $0.3 }), h.5 == "chart" { strandPanning = true; strandLast = (x, y) }
+            if let h = hits.last(where: { x >= $0.0 && y >= $0.1 && x < $0.0 + $0.2 && y < $0.1 + $0.3 }), h.5 == "chart" { archipelagoPanning = true; archipelagoLast = (x, y) }
             return
         }
         for z in dragZones.reversed() where x >= z.0 && y >= z.1 && x < z.0 + z.2 && y < z.1 + z.3 { dragItem = z.4; break }
@@ -649,21 +649,21 @@ final class App {
     }
     func touchMove(_ x: Double, _ y: Double) {
         guard let d = downAt else { return }
-        if strandPanning {
-            if !strandMoved && abs(x - d.0) + abs(y - d.1) > 6 { strandMoved = true }
-            if strandMoved {
-                let k = strandZoom * strandT.0
-                strandCX -= (x - strandLast.0) / k; strandCY -= (y - strandLast.1) / k
-                clampStrand(); dirty = true
+        if archipelagoPanning {
+            if !archipelagoMoved && abs(x - d.0) + abs(y - d.1) > 6 { archipelagoMoved = true }
+            if archipelagoMoved {
+                let k = archipelagoZoom * archipelagoT.0
+                archipelagoCX -= (x - archipelagoLast.0) / k; archipelagoCY -= (y - archipelagoLast.1) / k
+                clampArchipelago(); dirty = true
             }
-            strandLast = (x, y)
+            archipelagoLast = (x, y)
             return
         }
         if dragItem == nil {
             // dragging a stone from an earlier day: say why it stays put, once per touch
             if !warnedDrag, screen == .play, !showHelp, !showMenu, let g = game, g.phase == .day, abs(x - d.0) + abs(y - d.1) > 14, d.1 < MAP_Y + Double(MAP_H) {
                 let cell = Cell(Int(floor((d.0 - Double(MAP_X0)) / Double(TILE))), Int((d.1 - MAP_Y) / Double(TILE)))
-                if g.stone(cell.c, cell.r) != nil && !g.canMove(cell) { warnedDrag = true; say("Only landmarks placed today can be moved", bad: true) }
+                if g.landmark(cell.c, cell.r) != nil && !g.canMove(cell) { warnedDrag = true; say("Only landmarks placed today can be moved", bad: true) }
             }
             return
         }
@@ -691,41 +691,41 @@ final class App {
             dragX = x; dragY = y
             if let (cell, ok) = dragTarget() {
                 let mod = dragIsModifier
-                if !ok { say(mod ? "Drop a modifier on a landmark" : game?.stone(cell.c, cell.r) != nil ? "That tile already has a landmark" : "Landmarks need open ground", bad: true) }
+                if !ok { say(mod ? "Drop a modifier on a landmark" : game?.landmark(cell.c, cell.r) != nil ? "That tile already has a landmark" : "Landmarks need open ground", bad: true) }
                 else {
                     switch item {
                     case .word: commit(word, free: false, at: cell, modifier: mod)
                     case .free(let f): commit(f, free: true, at: cell, modifier: false)
-                    case .move(let from): moveStone(from, cell)
+                    case .move(let from): moveLandmark(from, cell)
                     case .tile: break
                     }
                 }
             }
             if case .free = item { armedFree = nil }
             keepRun()
-        } else if downAt != nil && !(strandPanning && strandMoved) {
+        } else if downAt != nil && !(archipelagoPanning && archipelagoMoved) {
             tap(x, y)
         }
         downAt = nil; dragItem = nil; dragging = false; warnedDrag = false; dirty = true
-        strandPanning = false; strandMoved = false
+        archipelagoPanning = false; archipelagoMoved = false
     }
     /// Two fingers on the archipelago chart: zoom about the point between them.
     func pinch(_ factor: Double, _ x: Double, _ y: Double) {
-        guard screen == .strand, !showHelp, factor > 0 else { return }
-        zoomStrand(to: strandZoom * factor, atX: x, y: y)
-        strandMoved = true          // a pinch is never also a tap
+        guard screen == .archipelago, !showHelp, factor > 0 else { return }
+        zoomArchipelago(to: archipelagoZoom * factor, atX: x, y: y)
+        archipelagoMoved = true          // a pinch is never also a tap
     }
-    private func zoomStrand(to z: Double, atX x: Double, y: Double) {
-        let t = strandT
-        let vx = (x - t.1) / t.0 - Double(Strand.W) / 2, vy = (y - t.2) / t.0 - Double(Strand.H) / 2      // from the view's centre, in view units
-        let wx = strandCX + vx / strandZoom, wy = strandCY + vy / strandZoom                               // the word under the fingers
-        strandZoom = min(App.strandMaxZoom, max(1, z))
-        strandCX = wx - vx / strandZoom; strandCY = wy - vy / strandZoom
-        clampStrand(); dirty = true
+    private func zoomArchipelago(to z: Double, atX x: Double, y: Double) {
+        let t = archipelagoT
+        let vx = (x - t.1) / t.0 - Double(Archipelago.W) / 2, vy = (y - t.2) / t.0 - Double(Archipelago.H) / 2      // from the view's centre, in view units
+        let wx = archipelagoCX + vx / archipelagoZoom, wy = archipelagoCY + vy / archipelagoZoom                               // the word under the fingers
+        archipelagoZoom = min(App.archipelagoMaxZoom, max(1, z))
+        archipelagoCX = wx - vx / archipelagoZoom; archipelagoCY = wy - vy / archipelagoZoom
+        clampArchipelago(); dirty = true
     }
-    private func clampStrand() {
-        let hw = Double(Strand.W) / 2 / strandZoom, hh = Double(Strand.H) / 2 / strandZoom
-        strandCX = min(Double(Strand.W) - hw, max(hw, strandCX)); strandCY = min(Double(Strand.H) - hh, max(hh, strandCY))
+    private func clampArchipelago() {
+        let hw = Double(Archipelago.W) / 2 / archipelagoZoom, hh = Double(Archipelago.H) / 2 / archipelagoZoom
+        archipelagoCX = min(Double(Archipelago.W) - hw, max(hw, archipelagoCX)); archipelagoCY = min(Double(Archipelago.H) - hh, max(hh, archipelagoCY))
     }
     /// A rack letter let go: over the word it joins the word; along the rack it takes that place.
     private func dropTile(_ g: Game, _ i: Int, _ x: Double, _ y: Double) {
@@ -757,7 +757,7 @@ final class App {
         ghostAOn = false
         if dragging, case .free? = dragItem { armedFree = nil }
         downAt = nil; dragItem = nil; dragging = false; warnedDrag = false; dirty = true
-        strandPanning = false; strandMoved = false
+        archipelagoPanning = false; archipelagoMoved = false
     }
     /// Where a dragged word would land, and whether it may. The target sits above the finger so the finger does not
     /// hide it, and it snaps to the nearest tile that would accept the drop when the finger is a little off.
@@ -771,7 +771,7 @@ final class App {
         var moving: Cell? = nil
         if case .move(let from)? = dragItem { moving = from }
         func valid(_ c: Cell) -> Bool {
-            if mod { return g.stone(c.c, c.r) != nil }
+            if mod { return g.landmark(c.c, c.r) != nil }
             return g.isOpen(c.c, c.r) || c == moving
         }
         if valid(raw) { return (raw, true) }
@@ -804,8 +804,8 @@ final class App {
         addFx(kind, x, y, dur, s)
     }
 
-    private func moveStone(_ from: Cell, _ to: Cell) {
-        guard let g = game, let st = g.stone(from.c, from.r) else { return }
+    private func moveLandmark(_ from: Cell, _ to: Cell) {
+        guard let g = game, let st = g.landmark(from.c, from.r) else { return }
         if from == to { selected = to; return }
         let before = Set(g.bearings.map { $0.word })
         if g.move(from: from, to: to) != nil { say("Landmarks need open ground", bad: true); return }
@@ -830,7 +830,7 @@ final class App {
         guard let g = game, g.phase == .day, !w.isEmpty else { return }
         pending = nil
         if modifier {
-            guard let st = g.stone(cell.c, cell.r) else { say("Drop a modifier on a landmark", bad: true); return }
+            guard let st = g.landmark(cell.c, cell.r) else { say("Drop a modifier on a landmark", bad: true); return }
             let effect = g.tellingEffect(w, on: st)
             let hadKin = st.kin
             if let err = g.tell(w, cell.c, cell.r) { say(err == "full" ? "\(st.word.uppercased()) has no room: \(st.slots == 1 ? "a cursed word takes one modifier" : "two modifiers at most")" : err, bad: true); return }
@@ -844,9 +844,9 @@ final class App {
             buzz(2); fxAt(cell, 0, 0.28); fxAt(cell, 4, 0.9, effect.components(separatedBy: ",").first ?? "")
             return
         }
-        if g.stone(cell.c, cell.r) != nil { say("That tile already has a landmark", bad: true); return }
+        if g.landmark(cell.c, cell.r) != nil { say("That tile already has a landmark", bad: true); return }
         if !lex.isWord(w) { say("\(w.uppercased()) is not a word", bad: true); return }
-        if !lex.isStone(w) { say("\(w.uppercased()) is a modifier: drop it on a landmark", bad: true); return }
+        if !lex.isLandmark(w) { say("\(w.uppercased()) is a modifier: drop it on a landmark", bad: true); return }
         if !g.isOpen(cell.c, cell.r) { say("Landmarks need open ground", bad: true); return }
         let before = Set(g.bearings.map { $0.word })
         if let err = g.place(w, cell.c, cell.r, free: free) { say(err, bad: true); return }
@@ -879,9 +879,9 @@ final class App {
                 switch e {
                 case .shot(let from, let to, let splash): shots.append((from, to, splash))
                 case .struck(let s): struck.insert(s)
-                case .stoneLost(let c, let w): runLost += 1; lastLine = "\(w.uppercased()) was lost"; fxAt(c, 2, 0.8, w.uppercased()); buzz(3); if selected == c { selected = nil }
+                case .landmarkLost(let c, let w): runLost += 1; lastLine = "\(w.uppercased()) was lost"; fxAt(c, 2, 0.8, w.uppercased()); buzz(3); if selected == c { selected = nil }
                 case .unmade(let c): lastLine = "The erasures broke through to a walled-in landmark"; fxAt(c, 2, 0.5)
-                case .gapGone(let c): fxAt(c, 1, 0.3)
+                case .erasureGone(let c): fxAt(c, 1, 0.3)
                 case .harvest(let c, let k, let amt, let emptied):
                     let (hx, hy) = tileXY(c.c, c.r)
                     pops.removeAll { abs($0.0 - (hx + 12)) < 44 && abs($0.1 - (hy - 6)) < 30 }       // one number at a time in any one spot
@@ -928,7 +928,7 @@ final class App {
             if let kept = offerMaps[g.word], let isl = offerIslands[g.word], sameIsland(isl, g.island) { images["map"] = (kept, mapVersion) }
             else { images["map"] = (renderIsland(g.island), mapVersion) }
         }
-        routes = g.stones.isEmpty ? g.island.paths : g.island.lanes.map { g.predictedRoute($0) }
+        routes = g.landmarks.isEmpty ? g.island.paths : g.island.lanes.map { g.predictedRoute($0) }
         possible = lex.spellable(g.rack)
     }
     private func clearWord() { word = ""; used = []; pending = nil }
@@ -950,10 +950,10 @@ final class App {
         case .logbook: drawLogbook()
         case .chart: drawChart()
         case .play: drawPlay()
-        case .strand: drawStrand()
+        case .archipelago: drawArchipelago()
         }
         tk = 1; tx = 0; ty = 0
-        if showDraft && screen == .play, let g = game, g.phase == .day, !g.relicOffer.isEmpty { drawDraft(g) } else { showDraft = false }
+        if showDraft && screen == .play, let g = game, g.phase == .day, !g.curioOffer.isEmpty { drawDraft(g) } else { showDraft = false }
         if showMenu && screen == .play { drawMenu() }
         if showKeeper && screen == .logbook { drawKeeper() } else { showKeeper = false }
         if showHelp { drawHelp() }
@@ -963,7 +963,7 @@ final class App {
     private func drawLogbook() {
         let top = UI.s3
         // the name, spelled the way the game is played: letters, the last of them set as stones
-        for (i, ch) in "ARCHIPELINGO".enumerated() { tile(String(ch), L + Double(i) * 23, top, 21, 28, size: 15, stone: i >= 7) }
+        for (i, ch) in "ARCHIPELINGO".enumerated() { tile(String(ch), L + Double(i) * 23, top, 21, 28, size: 15, landmark: i >= 7) }
         let helpW = 108.0, nameEnd = L + 12 * 23
         button("How to play", R - helpW, top - 2, helpW, 32, size: UI.body) { [unowned self] in self.showHelp = true }
         if let snap = runSnap, let w = snap["word"] as? String, let n = snap["night"] as? Int {
@@ -971,7 +971,7 @@ final class App {
             let cw = min(300, R - helpW - UI.s2 - nameEnd - UI.s4)
             button(fit("Continue \(w.uppercased()) · night \(n) of \(NIGHTS)", cw - 16, UI.key, bold: true), R - helpW - UI.s2 - cw, top - 2, cw, 32, style: 1, tap: "Continue") { [unowned self] in self.resumeRun() }
         } else {
-            text("build 0.26", R - helpW - UI.s2 - 80, top - 2, 80, 32, size: UI.label, color: Ink.body, align: 2, alpha: 0.7)
+            text("build 0.27", R - helpW - UI.s2 - 80, top - 2, 80, 32, size: UI.label, color: Ink.body, align: 2, alpha: 0.7)
         }
         let y0 = 52.0, bottom = SCREEN_H - UI.s3, cw = R - L
         // your words: a page of the keeper's logbook
@@ -989,10 +989,10 @@ final class App {
             text("No words yet", tx0, rows0, tw0, 16, size: UI.body, weight: 800, color: Ink.ink)
             var y = para("Hold an island for \(NIGHTS) nights to chart it. A charted word can start on any later island as a free landmark.", tx0, rows0 + 20, tw0, color: Ink.inkMute)
             // four landmarks whose first letters spell a word, as they would stand on an island
-            let sw = Double(STONE_W) * 2, sh = Double(STONE_H) * 2, step = min(50, (tw0 - sw) / 3)
+            let sw = Double(LANDMARK_W) * 2, sh = Double(LANDMARK_H) * 2, step = min(50, (tw0 - sw) / 3)
             for (i, ch) in Array("isle").enumerated() {
-                let key = stoneKey(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch)
-                if images[key] == nil { images[key] = (renderStone(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
+                let key = landmarkKey(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch)
+                if images[key] == nil { images[key] = (renderLandmark(kind: "X", powers: [], combos: [], bearing: true, kin: false, letter: ch), 1) }
                 image(key, tx0 + Double(i) * step, y + 10, sw, sh)
             }
             y += 10 + sh + 8
@@ -1005,7 +1005,7 @@ final class App {
                 let y = rows0 + Double(i) * rowH
                 let on = loadout.contains(w)
                 if on { rect(px + 5, y + 3, pw - 10, rowH - 5, Ink.paperOn, 1, r: 3); stroke(px + 5, y + 3, pw - 10, rowH - 5, Ink.moss, 0.9, r: 3) }
-                tile(String(w.prefix(1)).uppercased(), tx0, y + 9, 22, 27, size: 14, stone: true, shadow: false)
+                tile(String(w.prefix(1)).uppercased(), tx0, y + 9, 22, 27, size: 14, landmark: true, shadow: false)
                 text(fit(w.uppercased(), tw0 - 30, UI.title, bold: true, serif: true), tx0 + 30, y + 4, tw0 - 30, 20, size: UI.title, weight: 800, color: Ink.ink, serif: true)
                 guard let k = kinds[lex.kind(w) ?? "X"] ?? kinds["X"] else { continue }
                 let n = charts[w] ?? 1
@@ -1055,7 +1055,7 @@ final class App {
         func key(_ i: Int) -> Double { return i == 3 ? R - bw : ox + Double(i) * (bw + UI.s2) }
         button("Show others", key(0), rowB, bw, 34, size: UI.body) { [unowned self] in self.offerSeed += 1; self.makeOffers(); self.save() }
         button("Choose a word", key(1), rowB, bw, 34, size: UI.body) { [unowned self] in self.typed = ""; self.screen = .chart }
-        button("The Archipelago", key(2), rowB, bw, 34, size: UI.body) { [unowned self] in self.openStrand() }
+        button("The Archipelago", key(2), rowB, bw, 34, size: UI.body) { [unowned self] in self.openArchipelago() }
         button("Keeper", key(3), rowB, bw, 34, size: UI.body) { [unowned self] in self.showKeeper = true }
         if talentPoints > 0 {
             // points waiting to be spent: a count on the key, not a second brass plate
@@ -1063,51 +1063,51 @@ final class App {
             text("\(talentPoints)", key(3) + bw - 26, rowB + 8, 18, 16, size: UI.label, weight: 800, color: Ink.dark, align: 1)
         }
     }
-    private func openStrand() {
-        if strand == nil { strand = Strand(lex: lex) }
-        screen = .strand
-        if strandPick == nil, let last = unlocked.last, let i = strand?.index(of: last) { strandPick = i }
-        refreshStrand(force: true)
+    private func openArchipelago() {
+        if archipelago == nil { archipelago = Archipelago(lex: lex) }
+        screen = .archipelago
+        if archipelagoPick == nil, let last = unlocked.last, let i = archipelago?.index(of: last) { archipelagoPick = i }
+        refreshArchipelago(force: true)
     }
-    private func refreshStrand(force: Bool = false) {
-        guard let st = strand else { return }
-        if force || strandKept != unlocked.count || strandCanvas == nil {
-            strandKept = unlocked.count
+    private func refreshArchipelago(force: Bool = false) {
+        guard let st = archipelago else { return }
+        if force || archipelagoKept != unlocked.count || archipelagoCanvas == nil {
+            archipelagoKept = unlocked.count
             let cv = st.render(kept: Set(unlocked))
-            strandCanvas = cv; strandVersion += 1; strandViewKey = ""
+            archipelagoCanvas = cv; archipelagoVersion += 1; archipelagoViewKey = ""
         }
-        let key = "\(strandVersion) \(strandZoom) \(strandCX) \(strandCY)"
-        if key != strandViewKey, let cv = strandCanvas {
-            strandViewKey = key; strandViewVersion += 1
-            images["strand"] = (strandZoom == 1 ? cv : st.view(from: cv, cx: strandCX, cy: strandCY, zoom: strandZoom, w: Strand.W, h: Strand.H), strandViewVersion)
+        let key = "\(archipelagoVersion) \(archipelagoZoom) \(archipelagoCX) \(archipelagoCY)"
+        if key != archipelagoViewKey, let cv = archipelagoCanvas {
+            archipelagoViewKey = key; archipelagoViewVersion += 1
+            images["strand"] = (archipelagoZoom == 1 ? cv : st.view(from: cv, cx: archipelagoCX, cy: archipelagoCY, zoom: archipelagoZoom, w: Archipelago.W, h: Archipelago.H), archipelagoViewVersion)
         }
-        if let i = strandPick, let cv = strandCanvas {
-            images["glass"] = (st.glass(around: i, from: cv, w: 35, h: 15), strandVersion * 100000 + i)
+        if let i = archipelagoPick, let cv = archipelagoCanvas {
+            images["glass"] = (st.glass(around: i, from: cv, w: 35, h: 15), archipelagoVersion * 100000 + i)
         }
     }
     /// The Archipelago: the chart of every word in the game, each one an islet around the home island.
-    private func drawStrand() {
-        guard let st = strand else { screen = .logbook; return }
-        refreshStrand()
-        let VW = Double(Strand.W), VH = Double(Strand.H), z = strandZoom
+    private func drawArchipelago() {
+        guard let st = archipelago else { screen = .logbook; return }
+        refreshArchipelago()
+        let VW = Double(Archipelago.W), VH = Double(Archipelago.H), z = archipelagoZoom
         // the chart fills the left of the screen to its edge; the panels stand in a column inside the right margin.
         // On a narrow safe area the chart slides left under the edge rather than under the panels.
         let pw = R - L >= 740 ? 288.0 : 264.0, px = R - pw
         let ix = min(0, px - UI.s2 - VW)
-        tx = ix; strandT = (1, ix, 0)
+        tx = ix; archipelagoT = (1, ix, 0)
         image("strand", 0, 0, VW, VH)
         // chart to view
-        func vx(_ wx: Double) -> Double { return (wx - strandCX) * z + VW / 2 }
-        func vy(_ wy: Double) -> Double { return (wy - strandCY) * z + VH / 2 }
+        func vx(_ wx: Double) -> Double { return (wx - archipelagoCX) * z + VW / 2 }
+        func vy(_ wy: Double) -> Double { return (wy - archipelagoCY) * z + VH / 2 }
         let keptSet = Set(unlocked)
         let seenL = L - ix                                            // the first chart pixel clear of the screen's edge
         if z >= 30 {
             // close enough to read: every islet carries its word
-            let c0 = max(0, Int(strandCX - VW / 2 / z)), c1 = min(Strand.W - 1, Int(strandCX + VW / 2 / z))
-            let r0 = max(0, Int(strandCY - VH / 2 / z)), r1 = min(Strand.H - 1, Int(strandCY + VH / 2 / z))
+            let c0 = max(0, Int(archipelagoCX - VW / 2 / z)), c1 = min(Archipelago.W - 1, Int(archipelagoCX + VW / 2 / z))
+            let r0 = max(0, Int(archipelagoCY - VH / 2 / z)), r1 = min(Archipelago.H - 1, Int(archipelagoCY + VH / 2 / z))
             if c0 <= c1 && r0 <= r1 {
                 for r in r0...r1 { for c in c0...c1 {
-                    let wi = st.wordAt[r * Strand.W + c]
+                    let wi = st.wordAt[r * Archipelago.W + c]
                     if wi < 0 { continue }
                     let x = vx(Double(c)), y = vy(Double(r))
                     if x + z / 2 < seenL - 6 || y < 0 || x + z > VW || y + z > VH { continue }       // off the chart, or under the screen's edge
@@ -1124,17 +1124,17 @@ final class App {
             if x > seenL + 4 && y > 10 && x < VW - 10 && y < VH - 10 { text(l.0, x - 8, y - 8, 16, 16, size: UI.small, weight: 800, color: 0xcfe0dc, align: 1, alpha: 0.9) }
         }
         hit(0, 0, VW, VH, label: "chart") { [unowned self] in
-            let t = self.strandT
-            let wx = self.strandCX + ((self.lastX - t.1) / t.0 - VW / 2) / self.strandZoom, wy = self.strandCY + ((self.lastY - t.2) / t.0 - VH / 2) / self.strandZoom
+            let t = self.archipelagoT
+            let wx = self.archipelagoCX + ((self.lastX - t.1) / t.0 - VW / 2) / self.archipelagoZoom, wy = self.archipelagoCY + ((self.lastY - t.2) / t.0 - VH / 2) / self.archipelagoZoom
             // a speck is a small thing to hit: a tap on open sea takes the nearest islet on the way in to the lighthouse
             for k in 0..<16 {
-                let f = Double(k) * 4 / max(1, self.strandZoom)
-                let dx = Double(Strand.CX) - wx, dy = Double(Strand.CY) - wy, d = max(1, (dx * dx + dy * dy).squareRoot())
+                let f = Double(k) * 4 / max(1, self.archipelagoZoom)
+                let dx = Double(Archipelago.CX) - wx, dy = Double(Archipelago.CY) - wy, d = max(1, (dx * dx + dy * dy).squareRoot())
                 if f > d { break }
-                if let i = st.grain(nearX: Int((wx + dx / d * f).rounded(.down)), y: Int((wy + dy / d * f).rounded(.down))) { self.strandPick = i; self.refreshStrand(); self.buzz(0); break }
+                if let i = st.grain(nearX: Int((wx + dx / d * f).rounded(.down)), y: Int((wy + dy / d * f).rounded(.down))) { self.archipelagoPick = i; self.refreshArchipelago(); self.buzz(0); break }
             }
         }
-        if let i = strandPick {
+        if let i = archipelagoPick {
             let (sx, sy) = st.position(i)
             let x = vx(Double(sx)), y = vy(Double(sy)), d = max(11, z + 4)
             let ox = x + z / 2 - d / 2, oy = y + z / 2 - d / 2
@@ -1149,18 +1149,18 @@ final class App {
         text("The Archipelago", mapR - 160, UI.s3 - 1, 152, 32, size: UI.title, weight: 800, color: Ink.ink, align: 1, serif: true)
         // zoom: pinch, or these
         let zy = SCREEN_H - UI.s3 - 44, zx = mapR - UI.s2 - 44
-        button("+", zx, zy, 44, 44, style: z < App.strandMaxZoom ? 0 : 2, size: UI.head) { [unowned self] in
+        button("+", zx, zy, 44, 44, style: z < App.archipelagoMaxZoom ? 0 : 2, size: UI.head) { [unowned self] in
             // zoom towards the chosen word if it is in view, else the middle
-            let t = self.strandT
+            let t = self.archipelagoT
             var ax = VW / 2, ay = VH / 2
-            if let i = self.strandPick { let (sx, sy) = st.position(i); let qx = vx(Double(sx) + 0.5), qy = vy(Double(sy) + 0.5); if qx > 0 && qy > 0 && qx < VW && qy < VH { ax = qx; ay = qy } }
-            self.zoomStrand(to: self.strandZoom * 2, atX: t.1 + ax * t.0, y: t.2 + ay * t.0)
+            if let i = self.archipelagoPick { let (sx, sy) = st.position(i); let qx = vx(Double(sx) + 0.5), qy = vy(Double(sy) + 0.5); if qx > 0 && qy > 0 && qx < VW && qy < VH { ax = qx; ay = qy } }
+            self.zoomArchipelago(to: self.archipelagoZoom * 2, atX: t.1 + ax * t.0, y: t.2 + ay * t.0)
         }
         button("−", zx - 48, zy, 44, 44, style: z > 1 ? 0 : 2, size: UI.head) { [unowned self] in
-            let t = self.strandT; self.zoomStrand(to: self.strandZoom / 2, atX: t.1 + VW / 2 * t.0, y: t.2 + VH / 2 * t.0)
+            let t = self.archipelagoT; self.zoomArchipelago(to: self.archipelagoZoom / 2, atX: t.1 + VW / 2 * t.0, y: t.2 + VH / 2 * t.0)
         }
         if z > 1 {
-            button("Whole chart", zx - 48 - 108, zy, 104, 44, size: UI.body) { [unowned self] in self.strandZoom = 1; self.clampStrand() }
+            button("Whole chart", zx - 48 - 108, zy, 104, 44, size: UI.body) { [unowned self] in self.archipelagoZoom = 1; self.clampArchipelago() }
         }
         // the tally
         let p = UI.s3, y1 = UI.s3, h1 = 126.0
@@ -1187,7 +1187,7 @@ final class App {
         // the word under the glass
         let y2 = y1 + h1 + UI.s2, h2 = SCREEN_H - UI.s3 - y2
         panel(px, y2, pw, h2)
-        if let i = strandPick {
+        if let i = archipelagoPick {
             let w = st.words[i]
             let gw = pw - p * 2, gh = (gw * 15 / 35).rounded()
             let gx = px + p, gy = y2 + p
@@ -1206,7 +1206,7 @@ final class App {
             var near: [String] = []
             for (a, b) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 let x = sx + a, y = sy + b
-                if x >= 0 && y >= 0 && x < Strand.W && y < Strand.H, st.wordAt[y * Strand.W + x] >= 0 { near.append(st.words[Int(st.wordAt[y * Strand.W + x])].uppercased()) }
+                if x >= 0 && y >= 0 && x < Archipelago.W && y < Archipelago.H, st.wordAt[y * Archipelago.W + x] >= 0 { near.append(st.words[Int(st.wordAt[y * Archipelago.W + x])].uppercased()) }
             }
             // as many neighbours as fit whole
             var beside = ""
@@ -1230,13 +1230,13 @@ final class App {
         if typed.isEmpty { text("Type a noun", px, 60, pw, 44, size: UI.display, weight: 800, color: Ink.inkMute, align: 1, alpha: 0.6, serif: true) }
         else {
             let n = Double(typed.count), x0 = cx - n * 20 + 2
-            for (i, ch) in typed.enumerated() { tile(String(ch).uppercased(), x0 + Double(i) * 40, 62, 36, 42, size: 24, stone: i == 0 && lex.isStone(typed)) }
+            for (i, ch) in typed.enumerated() { tile(String(ch).uppercased(), x0 + Double(i) * 40, 62, 36, 42, size: 24, landmark: i == 0 && lex.isLandmark(typed)) }
         }
         var ok = false
         var msg = "Any noun of 3 to 9 letters has its own island. Harder words make harder islands."
         if typed.count >= MIN_WORD {
             let t = wordTier(typed)
-            if lex.isStone(typed) { ok = true; msg = "\(difficultyName(t)) island · \(factionNames[factionOf(typed)])" }
+            if lex.isLandmark(typed) { ok = true; msg = "\(difficultyName(t)) island · \(factionNames[factionOf(typed)])" }
             else if lex.isWord(typed) { msg = "\(typed.uppercased()) is not a noun, so it has no island." }
             else { msg = "\(typed.uppercased()) is not in the word list." }
         } else if !typed.isEmpty { msg = "Keep going: 3 letters or more." }
@@ -1265,13 +1265,13 @@ final class App {
     /// The name under which a landmark's picture is kept. The picture is painted the first time it is asked for.
     private func landmarkPicture(_ s: Landmark, bearing: Bool) -> String {
         let combos = s.combos
-        let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
-        if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
+        let key = landmarkKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
+        if images[key] == nil { images[key] = (renderLandmark(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
         return key
     }
     /// A stone drawn with its tile's top-left corner at (tx, ty). The picture is built from the stone's kind, its powers
     /// and its combos, so two stones look alike only if they are alike.
-    private func drawStoneAt(_ s: Landmark, _ tx: Double, _ ty: Double, ghost: Bool = false, bearing: Bool = false) {
+    private func drawLandmarkAt(_ s: Landmark, _ tx: Double, _ ty: Double, ghost: Bool = false, bearing: Bool = false) {
         let x = tx + 2, y = ty - 2
         let a = ghost ? 0.7 : 1.0
         let key = landmarkPicture(s, bearing: bearing)
@@ -1280,15 +1280,15 @@ final class App {
         if live && (night || selected == s.cell) {
             // what a stone gives off to others shows around it
             let pulse = 0.5 + 0.5 * sin(clock * 3 + Double(s.c + s.r))
-            if s.has(.light) { ring(x + 10, y + 12, 16 + pulse * 2, Signature.light.colour, 0.4) }
-            if s.has(.healer) { ring(x + 10, y + 12, 13 + pulse * 5, Signature.healer.colour, 0.45 * (1 - pulse * 0.6)) }
+            if s.has(.light) { ring(x + 10, y + 12, 16 + pulse * 2, Power.light.colour, 0.4) }
+            if s.has(.healer) { ring(x + 10, y + 12, 13 + pulse * 5, Power.healer.colour, 0.45 * (1 - pulse * 0.6)) }
             if s.has(.weaken) { ring(x + 10, y + 12, 18 - pulse * 3, 0x3a2f5a, 0.5, lw: 2.5) }
-            if s.has(.inspire) { ring(x + 10, y + 12, 20, Signature.inspire.colour, 0.25 + 0.2 * pulse, lw: 1) }
-            if s.has(.toll) && night { ring(x + 10, y + 12, 14 + (clock * 14).truncatingRemainder(dividingBy: 14), Signature.toll.colour, 0.3, lw: 1) }
+            if s.has(.inspire) { ring(x + 10, y + 12, 20, Power.inspire.colour, 0.25 + 0.2 * pulse, lw: 1) }
+            if s.has(.toll) && night { ring(x + 10, y + 12, 14 + (clock * 14).truncatingRemainder(dividingBy: 14), Power.toll.colour, 0.3, lw: 1) }
         }
         // its shadow falls south-east, longest at the foot
         rect(x + 2, y + 23, 21, 3, 0x1a2230, 0.30 * a); rect(x + 5, y + 26, 19, 2, 0x1a2230, 0.18 * a); rect(x + 20, y + 8, 3, 15, 0x1a2230, 0.22 * a); rect(x + 23, y + 12, 2, 12, 0x1a2230, 0.12 * a)
-        image(key, x - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
+        image(key, x - Double(LANDMARK_OX), y - Double(LANDMARK_OY), Double(LANDMARK_W), Double(LANDMARK_H))
         if live && s.has(.rage) && s.hp < s.maxhp { rect(x + 1, y + 1, 18, 17, 0xe04a3a, 0.5 * (1 - Double(s.hp) / Double(max(1, s.maxhp)))) }
         if live && night && s.has(.burn) { rect(x + 4 + Double(Int(clock * 9) % 2), y + 11 - Double(Int(clock * 7) % 2), 1, 1, 0xfff0a0) }
         if live && night && s.has(.chain) && Int(clock * 6) % 3 == 0 { rect(x + 7, y + 18, 1, 2, 0xffffff) }
@@ -1336,7 +1336,7 @@ final class App {
     private var seaSpots: [(Double, Double, Double)] = []
     private var edgeSpots: [(Double, Double, Double, Double, Double)] = []
     /// A power's seal, the same shape that is set into the landmark, drawn at interface size.
-    private func seal(_ p: Signature, _ x: Double, _ y: Double, _ px: Double) {
+    private func seal(_ p: Power, _ x: Double, _ y: Double, _ px: Double) {
         guard let g = sealGlyph[p] else { return }
         let raw = RGB(p.colour), lum = (Int(raw.r) * 3 + Int(raw.g) * 6 + Int(raw.b)) / 10
         func lift(_ v: UInt8, _ t: Double) -> Int { return Int(Double(v) * (1 - t) + 255 * t) }
@@ -1347,9 +1347,9 @@ final class App {
     private func kindColour(_ k: Character) -> UInt32 {
         return k == "N" ? 0xa98660 : Ink.brass
     }
-    private func drawStone(_ s: Landmark, ghost: Bool = false) {
+    private func drawLandmark(_ s: Landmark, ghost: Bool = false) {
         let (tx, ty) = tileXY(s.c, s.r)
-        drawStoneAt(s, tx, ty, ghost: ghost, bearing: !ghost && (game?.inBearing(s.cell) ?? false))
+        drawLandmarkAt(s, tx, ty, ghost: ghost, bearing: !ghost && (game?.inBearing(s.cell) ?? false))
     }
 
     /// The area a stone covers: a disc, with the walkable tiles inside it lit so it reads against the grid.
@@ -1422,7 +1422,7 @@ final class App {
             if dragging, !dragIsModifier, let (cell, ok) = dragTarget(), ok {
                 var from: Cell? = nil
                 if case .move(let f)? = dragItem { from = f }
-                if liveRoutesFor != cell || liveRoutes == nil { liveRoutes = g.routes(ifStoneAt: cell, without: from); liveRoutesFor = cell }
+                if liveRoutesFor != cell || liveRoutes == nil { liveRoutes = g.routes(ifLandmarkAt: cell, without: from); liveRoutesFor = cell }
                 shown = liveRoutes ?? routes
             } else { liveRoutes = nil; liveRoutesFor = nil }
             for p in shown where p.count > 1 {
@@ -1440,7 +1440,7 @@ final class App {
                 let py0 = min(MAP_Y + Double(MAP_H) - 20, max(MAP_Y + 2, y + (l.side == "N" ? -15 : l.side == "S" ? 22 : 3)))
                 var px = px0, py = py0, found = false
                 var busy = reserved(g, card) + placedPills
-                for st in g.stones { let (sx, sy) = tileXY(st.c, st.r); busy.append((sx, sy - 8, 24, 34)) }      // never on a stone
+                for st in g.landmarks { let (sx, sy) = tileXY(st.c, st.r); busy.append((sx, sy - 8, 24, 34)) }      // never on a stone
                 search: for (dx, dy) in [(0.0, 0.0), (0, 20), (0, -20), (66, 0), (-66, 0), (0, 40), (0, -40), (66, 20), (-66,
                     -20), (66, -20), (-66, 20), (132, 0), (-132, 0), (0, 60), (0, -60), (198, 0), (-198, 0), (132, 40), (-132,
                     40), (0, 80), (0, -80), (264, 0), (-264, 0), (198, 60), (-198, 60)] {
@@ -1462,7 +1462,7 @@ final class App {
         var tellTarget: Cell? = nil
         var carried: String = armedFree ?? word
         var moving: Cell? = nil
-        if dragging, case .move(let from)? = dragItem, let st = g.stone(from.c, from.r) { carried = st.word; moving = from }
+        if dragging, case .move(let from)? = dragItem, let st = g.landmark(from.c, from.r) { carried = st.word; moving = from }
         var dropAt: Cell? = nil
         let modDrag = dragging && dragIsModifier
         if day && dragging && tileDrag == nil {
@@ -1478,26 +1478,26 @@ final class App {
         } else if day, let p = pending, g.isOpen(p.c, p.r), let k = lex.kind(carried), k != "-", !asModifier {
             ghost = Landmark(word: carried, c: p.c, r: p.r, kind: k)
         }
-        if let s = selected, let st = g.stone(s.c, s.r), !dragging { rangeDisc(st.c, st.r, st.reach, gather: st.kind == "N") }
+        if let s = selected, let st = g.landmark(s.c, s.r), !dragging { rangeDisc(st.c, st.r, st.reach, gather: st.kind == "N") }
         if let s = ghost, !ghostBad { rangeDisc(s.c, s.r, s.reach, gather: s.kind == "N") }
         // stones, back to front
-        for s in g.stones.sorted(by: { ($0.r, $0.c) < ($1.r, $1.c) }) { drawStone(s, ghost: moving == s.cell) }
-        if let s = selected, let st = g.stone(s.c, s.r), !dragging {
+        for s in g.landmarks.sorted(by: { ($0.r, $0.c) < ($1.r, $1.c) }) { drawLandmark(s, ghost: moving == s.cell) }
+        if let s = selected, let st = g.landmark(s.c, s.r), !dragging {
             let (x, y) = tileXY(s.c, s.r)
             stroke(x - 1, y - 5, 26, 30, Ink.amber, 1, r: 2, lw: 1.5)
             // names keep clear of the card, the island's slip and the lane counts
             var taken: [(Double, Double, Double, Double)] = cardAvoid + [hudRect(g)] + (day ? pills.map { ($0.0, $0.1, 64.0, 18.0) } : [])
             if let r0 = mapLabel(st.word.uppercased(), x + T / 2, y - 20, chosen: true) ?? mapLabel(st.word.uppercased(), x + T / 2, y + 27, chosen: true) { taken.append(r0) }
             // the other stones' names go wherever they do not cover a name already shown: above, else below
-            for o in g.stones where o !== st {
+            for o in g.landmarks where o !== st {
                 let (ox, oy) = tileXY(o.c, o.r)
                 if let r1 = mapLabel(o.word.uppercased(), ox + T / 2, oy - 19, avoid: taken) ?? mapLabel(o.word.uppercased(), ox + T / 2, oy + 26, avoid: taken) { taken.append(r1) }
             }
         }
-        if day && dragging && tileDrag == nil && !modDrag, let ini = carried.first, lex.isStone(carried) {
+        if day && dragging && tileDrag == nil && !modDrag, let ini = carried.first, lex.isLandmark(carried) {
             // where this word would complete a line with stones already standing
             var seenSpot = Set<Cell>()
-            for st in g.stones { for (a, b) in fourWays {
+            for st in g.landmarks { for (a, b) in fourWays {
                 let t = Cell(st.c + a, st.r + b)
                 if seenSpot.contains(t) || !g.isOpen(t.c, t.r) || t == dropAt { continue }
                 seenSpot.insert(t)
@@ -1513,9 +1513,9 @@ final class App {
                 if !ghostAOn { ghostAX = dragX - 12; ghostAY = dragY - dragLift - 12; ghostAOn = true }
                 ghostTX = x; ghostTY = y
             }
-            if !ghostBad { if dragging { drawStoneAt(s, ghostAX, ghostAY, ghost: true) } else { drawStone(s, ghost: true) } }
+            if !ghostBad { if dragging { drawLandmarkAt(s, ghostAX, ghostAY, ghost: true) } else { drawLandmark(s, ghost: true) } }
             stroke(x, y, T, T, ghostBad ? Ink.red : Ink.amber, 1, lw: 2)
-            if ghostBad { rect(x, y, T, T, Ink.red, 0.3); if dragging { mapLabel(g.stone(s.c, s.r) != nil ? "TAKEN" : "BLOCKED", x + T / 2, y - 16, color: 0xffb4a6) } }
+            if ghostBad { rect(x, y, T, T, Ink.red, 0.3); if dragging { mapLabel(g.landmark(s.c, s.r) != nil ? "TAKEN" : "BLOCKED", x + T / 2, y - 16, color: 0xffb4a6) } }
             else if let b = g.bearingPreview(s.initial, at: s.cell, ignoring: moving) { mapLabel("\(b.word.uppercased()) +\(b.bonus)", x + T / 2, y - 19, color: Ink.amber) }
             else if dragging && s.kind == "N" {
                 // say what this harvester would bring in from here
@@ -1529,7 +1529,7 @@ final class App {
         }
         if modDrag {
             // every stone is a possible target for a modifier
-            for st in g.stones where tellTarget != st.cell {
+            for st in g.landmarks where tellTarget != st.cell {
                 let (x, y) = tileXY(st.c, st.r)
                 stroke(x - 1, y - 5, 26, 30, Ink.teal, 0.55, r: 2, lw: 1)
             }
@@ -1537,7 +1537,7 @@ final class App {
         if let c = tellTarget {
             let (x, y) = tileXY(c.c, c.r)
             stroke(x - 2, y - 6, 28, 32, ghostBad ? Ink.red : Ink.teal, 1, r: 3, lw: 2.5)
-            if !ghostBad { mapLabel(g.tellingEffect(carried, on: g.stone(c.c, c.r)).uppercased(), x + T / 2, y - 20, color: Ink.teal) }
+            if !ghostBad { mapLabel(g.tellingEffect(carried, on: g.landmark(c.c, c.r)).uppercased(), x + T / 2, y - 20, color: Ink.teal) }
             else if dragging { mapLabel(modDrag ? "NEEDS A LANDMARK" : "NOT A LANDMARK WORD", x + T / 2, y - 18, color: 0xffb4a6) }
         }
         // gaps and shots
@@ -1546,10 +1546,10 @@ final class App {
             for (from, to, splash) in shots where t < 0.6 {
                 // a shot wears the colours of what it carries; chained shots jump in a zigzag; a burst rings where it lands
                 let (x1, y1) = tileXY(from.c, from.r), (x2, y2) = tileXY(to.c, to.r)
-                let st = g.stone(from.c, from.r)
+                let st = g.landmark(from.c, from.r)
                 var cols: [UInt32] = []
-                if let st = st { for p in [Signature.burn, .poison, .slow, .chain, .push, .leech, .reap] where st.has(p) { cols.append(p.colour) } }
-                else { cols = [Signature.chain.colour] }
+                if let st = st { for p in [Power.burn, .poison, .slow, .chain, .push, .leech, .reap] where st.has(p) { cols.append(p.colour) } }
+                else { cols = [Power.chain.colour] }
                 if cols.isEmpty { cols = [splash ? Ink.teal : Ink.amber] }
                 let sx = x1 + T / 2, sy = st == nil ? y1 + T / 2 : y1 + 6, ex = x2 + T / 2, ey = y2 + T / 2
                 let jag = (st?.has(.chain) ?? true) ? 4.0 : 0.0
@@ -1566,7 +1566,7 @@ final class App {
                 }
                 if splash { let rr = 8 + 16 * t; ring(ex, ey, rr, cols[0], (1 - t / 0.6) * 0.8, lw: 2) }
             }
-            for gp in g.gaps {
+            for gp in g.erasures {
                 let (x1, y1) = tileXY(gp.from.c, gp.from.r), (x2, y2) = tileXY(gp.p.c, gp.p.r)
                 let e = t * t * (3 - 2 * t)
                 let cx = x1 + (x2 - x1) * e + T / 2, cy = y1 + (y2 - y1) * e + T / 2
@@ -1579,11 +1579,11 @@ final class App {
                 image(key, cx - n / 2 + jx, cy - n / 2 + jy + bob, n, n)
                 // what has been done to it sits above it, one pip each
                 var marks: [UInt32] = []
-                if gp.burn > 0 { marks.append(Signature.burn.colour) }
-                if gp.poison > 0 { marks.append(Signature.poison.colour) }
-                if gp.slow > 0 { marks.append(Signature.slow.colour) }
-                if gp.stun > 0 { marks.append(Signature.toll.colour) }
-                if gp.cursed > 0 { marks.append(Signature.curse.colour) }
+                if gp.burn > 0 { marks.append(Power.burn.colour) }
+                if gp.poison > 0 { marks.append(Power.poison.colour) }
+                if gp.slow > 0 { marks.append(Power.slow.colour) }
+                if gp.stun > 0 { marks.append(Power.toll.colour) }
+                if gp.cursed > 0 { marks.append(Power.curse.colour) }
                 for (k, col) in marks.enumerated() {
                     let mx = cx + jx - Double(marks.count) * 3 + Double(k) * 6
                     rect(mx, cy - n / 2 + jy - 5, 5, 5, 0x16202e); rect(mx + 1, cy - n / 2 + jy - 4, 3, 3, col)
@@ -1593,7 +1593,7 @@ final class App {
                     rect(cx - bw / 2 + jx - 1, cy + n / 2 + jy - 4, bw + 2, 4, 0x16202e); rect(cx - bw / 2 + jx, cy + n / 2 + jy - 3, bw * f, 2, Ink.red)
                 }
             }
-            if let boss = g.gaps.first(where: { $0.kind == 3 }) {
+            if let boss = g.erasures.first(where: { $0.kind == 3 }) {
                 // the Deletion's health, where it cannot be missed
                 let f = max(0, Double(boss.hp) / Double(max(1, boss.maxhp)))
                 let b = bossRect(g)
@@ -1652,7 +1652,7 @@ final class App {
                     // a modifier rides the finger as a paper tag: it is written onto a landmark, not stood on the ground
                     let w = tw(s.word.uppercased(), UI.small, bold: true) + 16
                     tag(s.word.uppercased(), dragX - w / 2, dragY - dragLift - 10, w: w)
-                } else if dropAt == nil { drawStoneAt(s, dragX - 12, dragY - dragLift - 12, ghost: true); ghostAX = dragX - 12; ghostAY = dragY - dragLift - 12; ghostAOn = true }
+                } else if dropAt == nil { drawLandmarkAt(s, dragX - 12, dragY - dragLift - 12, ghost: true); ghostAX = dragX - 12; ghostAY = dragY - dragLift - 12; ghostAOn = true }
             }
         }
         if g.phase == .won || g.phase == .lost { drawDawn(g) }
@@ -1686,7 +1686,7 @@ final class App {
         let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
         var near: Landmark? = nil
         var nd = 0.85 * 0.85
-        for st in g.stones {
+        for st in g.landmarks {
             let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
             if d < nd { nd = d; near = st }
         }
@@ -1700,7 +1700,7 @@ final class App {
         if g.phase != .day {
             // at night you can still look at a stone
             if g.phase == .night {
-                var pick: Cell? = g.stone(c, r) != nil ? Cell(c, r) : nil
+                var pick: Cell? = g.landmark(c, r) != nil ? Cell(c, r) : nil
                 if pick == nil { pick = landmarkNear(g, x, y)?.cell }
                 selected = pick
                 if pick != nil { buzz(0) }
@@ -1710,11 +1710,11 @@ final class App {
         confirmLeave = false
         let cell = Cell(c, r)
         let carried = armedFree ?? word
-        if g.stone(c, r) != nil {
+        if g.landmark(c, r) != nil {
             pending = nil
             if asModifier {
                 if selected == cell { commit(word, free: false, at: cell, modifier: true) }
-                else { selected = cell; inspect = nil; buzz(0); if let st = g.stone(c, r) { say("Tap \(st.word.uppercased()) again to use \(word.uppercased()) on it") } }
+                else { selected = cell; inspect = nil; buzz(0); if let st = g.landmark(c, r) { say("Tap \(st.word.uppercased()) again to use \(word.uppercased()) on it") } }
             } else { selected = cell; inspect = nil; note = ""; buzz(0) }
             return
         }
@@ -1723,10 +1723,10 @@ final class App {
             if let st = landmarkNear(g, x, y) { selected = st.cell; inspect = nil; pending = nil; buzz(0); return }
         }
         selected = nil
-        if carried.isEmpty || !lex.isStone(carried) || !g.isOpen(c, r) || asModifier {
+        if carried.isEmpty || !lex.isLandmark(carried) || !g.isOpen(c, r) || asModifier {
             pending = nil; note = ""
-            if asModifier || (!carried.isEmpty && lex.isWord(carried) && !lex.isStone(carried)) { say("\(carried.uppercased()) is a modifier: drop it on a landmark", bad: true) }
-            else if !carried.isEmpty && lex.isStone(carried) { say("Landmarks need open ground", bad: true) }
+            if asModifier || (!carried.isEmpty && lex.isWord(carried) && !lex.isLandmark(carried)) { say("\(carried.uppercased()) is a modifier: drop it on a landmark", bad: true) }
+            else if !carried.isEmpty && lex.isLandmark(carried) { say("Landmarks need open ground", bad: true) }
             else { inspect = describe(g, c, r) }
             return
         }
@@ -1807,10 +1807,10 @@ final class App {
             self.clearWord(); self.armedFree = nil; self.selected = nil
             self.say(self.engraving ? "Tap a letter to raise it a tier (Silver, Gold, Diamond) for \(g.engraveCost) ink. Each upgrade costs more than the last." : "")
         }
-        let offering = !g.relicOffer.isEmpty
-        let canDraft = day && (offering || (shells >= g.draftCost && g.relics.count < min(Game.maxRelics, Relic.allCases.count)))
+        let offering = !g.curioOffer.isEmpty
+        let canDraft = day && (offering || (shells >= g.draftCost && g.curios.count < min(Game.maxCurios, Curio.allCases.count)))
         button(offering ? "Choose" : "Curio", kx(3), y, bw, h, style: offering ? 3 : canDraft ? 0 : 2, sub: offering ? "one waits" : "\(g.draftCost)", size: UI.label, swatch: offering ? nil : App.resColour("glass")) { [unowned self] in
-            if g.relicOffer.isEmpty { if !g.openDraft() { return }; self.buzz(2); self.keepRun() }
+            if g.curioOffer.isEmpty { if !g.openDraft() { return }; self.buzz(2); self.keepRun() }
             self.showDraft = true; self.clearWord(); self.selected = nil
         }
         let canSwap = day && g.rack.count > used.count && (g.freeSwap || g.bonusSwapLeft)
@@ -1831,12 +1831,12 @@ final class App {
         panel(x, y, w, m.h)
         text("Choose a curio", x + p, y + 10, 220, 28, size: UI.head, weight: 800, color: Ink.amber, serif: true)
         text("It lasts for the rest of this island.", x + p, y + 38, 240, 16, size: UI.small, color: Ink.mute)
-        if !g.relics.isEmpty { text(fit("Held: " + g.relics.map { $0.name }.joined(separator: ", "), w - p * 2 - 250, UI.small), x + p + 250, y + 38, w - p * 2 - 250, 16, size: UI.small, color: Ink.mute, align: 2) }
+        if !g.curios.isEmpty { text(fit("Held: " + g.curios.map { $0.name }.joined(separator: ", "), w - p * 2 - 250, UI.small), x + p + 250, y + 38, w - p * 2 - 250, 16, size: UI.small, color: Ink.mute, align: 2) }
         let cw = ((w - p * 2 - UI.s2 * 2) / 3).rounded(.down), cy = y + 64, ch = 148.0
-        for (i, r) in g.relicOffer.enumerated() {
+        for (i, r) in g.curioOffer.enumerated() {
             let cx = i == 2 ? x + w - p - cw : x + p + Double(i) * (cw + UI.s2)
             let keep: () -> Void = { [unowned self] in
-                if g.pickRelic(i) { self.showDraft = false; self.refreshDay(); self.noteRun(g, nightOver: false); self.say("\(r.name): \(r.text)"); self.buzz(5); self.keepRun() }
+                if g.pickCurio(i) { self.showDraft = false; self.refreshDay(); self.noteRun(g, nightOver: false); self.say("\(r.name): \(r.text)"); self.buzz(5); self.keepRun() }
             }
             paper(cx, cy, cw, ch)
             text(fit(r.name, cw - 24, UI.title, bold: true, serif: true), cx + 12, cy + 8, cw - 24, 24, size: UI.title, weight: 800, color: Ink.ink, serif: true)
@@ -1845,7 +1845,7 @@ final class App {
             button("Keep this", cx + 12, cy + ch - 46, cw - 24, 34, size: UI.body, keep)
         }
         let by = cy + ch + UI.s3
-        let canRe = (g.res["glass"] ?? 0) >= g.rerollCost && Relic.allCases.count - g.relics.count > 3
+        let canRe = (g.res["glass"] ?? 0) >= g.rerollCost && Curio.allCases.count - g.curios.count > 3
         button("Three others", x + p, by, 160, 44, style: canRe ? 0 : 2, sub: g.rerollCost == 0 ? "free once a day" : "\(g.rerollCost)", swatch: g.rerollCost == 0 ? nil : App.resColour("glass")) { [unowned self] in
             if g.reroll() { self.buzz(1); self.keepRun() }
         }
@@ -1859,14 +1859,14 @@ final class App {
             return ("Free starting landmark", note.isEmpty ? "Drag it to the island" : note, note.isEmpty ? Ink.amber : noteCol)
         }
         if word.isEmpty {
-            if let s = selected, let st = g.stone(s.c, s.r), let k = kinds[st.kind] ?? kinds["X"] {
+            if let s = selected, let st = g.landmark(s.c, s.r), let k = kinds[st.kind] ?? kinds["X"] {
                 let l2 = g.phase == .day && g.canMove(st.cell) ? "Set down today: drag it to move it" : "Its card is open on the map"
                 return ("\(st.word.uppercased()) · \(k.name)", note.isEmpty ? l2 : note, note.isEmpty ? Ink.mute : noteCol)
             }
             if let i = inspect { return (i.0, i.1, Ink.cream) }
             if !note.isEmpty { return ("Spell a noun", note, noteCol) }
             if possible.count == 0 { return ("No nouns in these letters", "Swap them, or draw another", Ink.amber) }
-            return ("Spell a noun", g.stones.isEmpty ? "Tap your letters. \(possible.count) words possible." : "\(possible.count) words possible, or begin the night", Ink.mute)
+            return ("Spell a noun", g.landmarks.isEmpty ? "Tap your letters. \(possible.count) words possible." : "\(possible.count) words possible, or begin the night", Ink.mute)
         }
         let w = word
         var l1 = w.count < MIN_WORD ? "3 letters or more" : "Not a word"
@@ -1877,7 +1877,7 @@ final class App {
                 l1 = "\(ki.name) · power \(g.power(w))"
                 l2 = "Drag it onto open ground"
             } else {
-                let sel = selected.flatMap { g.stone($0.c, $0.r) }
+                let sel = selected.flatMap { g.landmark($0.c, $0.r) }
                 if let gift = powerOf(w) {
                     l1 = "Modifier · \(gift.short)"
                     if let st = sel, g.giftFor(w, on: st) == nil { l1 = "Modifier · \(st.word.uppercased()) cannot use that: \(g.tellingEffect(w, on: st))" }
@@ -1893,9 +1893,9 @@ final class App {
     }
 
     /// Free starting landmarks still to place: a strip of chrome on the map's lower-left edge, a key for each.
-    private func freeKeys(_ g: Game) -> [(String, Double)] { return g.freeStones.map { ($0, max(72, tw($0.uppercased(), UI.body, bold: true) + 24).rounded(.up)) } }
+    private func freeKeys(_ g: Game) -> [(String, Double)] { return g.freeLandmarks.map { ($0, max(72, tw($0.uppercased(), UI.body, bold: true) + 24).rounded(.up)) } }
     private func freePanelRect(_ g: Game) -> (Double, Double, Double, Double)? {
-        if g.phase != .day || g.freeStones.isEmpty { return nil }
+        if g.phase != .day || g.freeLandmarks.isEmpty { return nil }
         var w = 12 + tw("FREE LANDMARKS", UI.label, bold: true) + 12
         for k in freeKeys(g) { w += k.1 + UI.s1 }
         return (L, BAR_Y - 46, min(R - L, (w + 4).rounded(.up)), 40)
@@ -1933,10 +1933,10 @@ final class App {
         if canDrag { stroke(bx, tf.y, tf.w, tf.h, Ink.amber, 0.9, r: UI.radius, lw: 1.5) }
         var infoX = bx + 12, infoR = bx + tf.w - 12
         if !carried.isEmpty {
-            let stoneable = lex.isStone(carried)
+            let landmarkable = lex.isLandmark(carried)
             for (i, ch) in carried.enumerated() {
                 let lx = bx + 8 + Double(i) * 30
-                tile(String(ch).uppercased(), lx, tf.y + 6, 28, 32, size: 17, stone: i == 0 && stoneable && !asModifier, shadow: false)
+                tile(String(ch).uppercased(), lx, tf.y + 6, 28, 32, size: 17, landmark: i == 0 && landmarkable && !asModifier, shadow: false)
                 if armedFree == nil {
                     hit(lx - 1, tf.y, 30, tf.h) { [unowned self] in
                         // tap a letter of the word to put it back
@@ -2029,7 +2029,7 @@ final class App {
         } else {
             button("Clear", x, row2, 84, UI.row2, style: word.isEmpty ? 2 : 0, sub: "the word") { [unowned self] in self.clearWord(); self.note = "" }
         }
-        let ready = !g.stones.isEmpty
+        let ready = !g.landmarks.isEmpty
         var coming = 0
         for l in g.island.lanes { coming += g.laneCount(l, night: g.night) }
         let weak = ready && !g.canFight
@@ -2044,7 +2044,7 @@ final class App {
             g.beginNight(); self.beat = 1; self.paused = false; self.buzz(2)
             if !self.coached { self.coached = true; self.save() }
             self.engraving = false
-            self.nightTotal = max(1, g.gapsToCome)
+            self.nightTotal = max(1, g.erasuresToCome)
         }
     }
 
@@ -2067,7 +2067,7 @@ final class App {
     /// Everything worth knowing about one stone or one word, laid out to be read at a glance.
     struct Card {
         var x = 0.0, y = 0.0, w = 272.0, h = 0.0
-        var stone: Landmark? = nil
+        var landmark: Landmark? = nil
         var title = "", tag = "", tagColour: UInt32 = 0
         var preview = false
         var rows: [(UInt32?, String, [String])] = []
@@ -2076,7 +2076,7 @@ final class App {
         /// Seal, name, text; the last row or two may be a plain line of advice with no name.
         static let nameW = 76.0, textX = 92.0
         var height: Double {
-            var hh = 38.0 + (stone != nil ? 42 : 0)
+            var hh = 38.0 + (landmark != nil ? 42 : 0)
             for r in rows { hh += Double(max(1, r.2.count)) * 14 + 4 }
             return hh + (aim != nil ? 34 : 0) + 6
         }
@@ -2088,16 +2088,16 @@ final class App {
         var st: Landmark? = nil
         var w = ""
         var column = COLS            // where the subject is, to put the card on the other side
-        if dragging, case .move(let from)? = dragItem { st = g.stone(from.c, from.r) }
+        if dragging, case .move(let from)? = dragItem { st = g.landmark(from.c, from.r) }
         else if dragging { w = armedFree ?? word }
-        else if let sel = selected, let s0 = g.stone(sel.c, sel.r) { st = s0 }
+        else if let sel = selected, let s0 = g.landmark(sel.c, sel.r) { st = s0 }
         else if g.phase == .day { w = armedFree ?? word }
         if st == nil && (w.count < MIN_WORD || !lex.isWord(w)) { return nil }
         var raw: [(UInt32?, String, String)] = []
         func row(_ col: UInt32?, _ label: String, _ t: String) { raw.append((col, label, label.isEmpty ? t : t.prefix(1).uppercased() + t.dropFirst())) }
         if st == nil, let k = lex.kind(w), k != "-" { st = Landmark(word: w, c: -9, r: -9, kind: k, base: g.power(w)); c.preview = true }
         if let s = st {
-            c.stone = s; c.title = s.word.uppercased()
+            c.landmark = s; c.title = s.word.uppercased()
             c.tag = "power \(s.power)"
             if let k = kinds[s.kind] ?? kinds["X"] { row(kindColour(s.kind), k.name, k.trait) }
             for p in s.powers { row(p.colour, p.short, p.text) }
@@ -2106,14 +2106,14 @@ final class App {
             if !c.preview { row(Ink.teal, "Modifiers", s.tells.isEmpty ? "none yet, room for \(s.slots)" : s.tells.map { $0.uppercased() }.joined(separator: ", ") + " (\(s.tells.count) of \(s.slots))") }
             if s.lineBoost > 0 && s.atk > 0 { row(Ink.amber, "Lines", "+\(s.lineBoost * 10)% damage from \(s.lineBoost) \(s.lineBoost == 1 ? "line" : "lines") on the island") }
             if s.bonus > 0 { row(Ink.amber, "Line", "+\(s.bonus) power from the line it stands in") }
-            if s.inspired { row(Signature.inspire.colour, "Inspired", "hits a quarter harder beside its neighbour") }
+            if s.inspired { row(Power.inspire.colour, "Inspired", "hits a quarter harder beside its neighbour") }
             if g.phase != .day && s.dealt > 0 { row(nil, "Tonight", "\(s.dealt) damage dealt") }
             if c.preview { row(nil, "", dragging ? "Let go on open ground" : "Drag it onto open ground") }
             if !c.preview && s.atk > 0 { c.aim = ["nearest", "strongest", "weakest"][min(2, max(0, s.aim))] }
             if !c.preview { column = s.c }
         } else {
             c.title = w.uppercased(); c.tag = "modifier"; c.tagColour = Ink.teal
-            let target: Landmark? = dragging ? hoverCell.flatMap { g.stone($0.c, $0.r) } : nil
+            let target: Landmark? = dragging ? hoverCell.flatMap { g.landmark($0.c, $0.r) } : nil
             if let p = powerOf(w) { row(p.colour, p.short, p.text) }
             else { row(Ink.teal, "Plain", g.tellingEffect(w)) }
             if let t = target {
@@ -2164,16 +2164,16 @@ final class App {
         var y = c.y + 8
         let tagW = tw(c.tag, UI.small, bold: true)
         var titleX = px
-        if let s = c.stone {
+        if let s = c.landmark {
             let key = landmarkPicture(s, bearing: false)
-            image(key, px - Double(STONE_OX), y - Double(STONE_OY), Double(STONE_W), Double(STONE_H))
+            image(key, px - Double(LANDMARK_OX), y - Double(LANDMARK_OY), Double(LANDMARK_W), Double(LANDMARK_H))
             titleX = px + 28
         }
         let titleW = px + pw - tagW - 8 - titleX
         text(fit(c.title, titleW, UI.title, bold: true, serif: true), titleX, y, titleW, 24, size: UI.title, weight: 800, serif: true)
         text(c.tag, px + pw - tagW, y + 3, tagW, 20, size: UI.small, weight: 800, color: c.tagColour == 0 ? Ink.amber : c.tagColour, align: 2)
         y += 30
-        if let s = c.stone {
+        if let s = c.landmark {
             // three numbers, each with its name: nothing to decode
             let cw = ((pw - 8) / 3).rounded(.down)
             let gathers = s.yields > 0 && s.atk == 0
@@ -2194,7 +2194,7 @@ final class App {
         }
         for r in c.rows {
             if let col = r.0 {
-                if let sig = Signature.allCases.first(where: { $0.short == r.1 && $0.colour == col }) { seal(sig, px, y + 2.5, 1.8) }
+                if let sig = Power.allCases.first(where: { $0.short == r.1 && $0.colour == col }) { seal(sig, px, y + 2.5, 1.8) }
                 else { rect(px + 2, y + 4.5, 5, 5, col, 1, r: 2.5) }
             }
             if !r.1.isEmpty { text(fit(r.1, Card.nameW, UI.small, bold: true), px + 14, y, Card.nameW, 14, size: UI.small, weight: 800) }
@@ -2203,7 +2203,7 @@ final class App {
             }
             y += Double(max(1, r.2.count)) * 14 + 4
         }
-        if let aim = c.aim, let st = c.stone {
+        if let aim = c.aim, let st = c.landmark {
             button("Aims at the \(aim) erasure · tap to change", px, y + 2, pw, 28, sub: nil, size: UI.small, tap: "Aim") { [unowned self] in st.aim = (st.aim + 1) % 3; self.buzz(0); self.keepRun() }
         }
     }
@@ -2218,7 +2218,7 @@ final class App {
         if let g = game {
             let h = hudRect(g); lo = h.0 + h.2 + UI.s2
             if let c = card, c.y < 60 { if c.x > SCREEN_W / 2 { hi = c.x - UI.s2 } else { lo = max(lo, c.x + c.w + UI.s2) } }
-            if g.phase == .night, g.gaps.contains(where: { $0.kind == 3 }) { y = 32 }       // under the Deletion's health
+            if g.phase == .night, g.erasures.contains(where: { $0.kind == 3 }) { y = 32 }       // under the Deletion's health
         }
         let ls = lines(toast, max(120, min(440, hi - lo) - 28), UI.small, bold: true)
         let w = ((ls.map { tw($0, UI.small, bold: true) }.max() ?? 0) + 28).rounded(.up)
@@ -2243,10 +2243,10 @@ final class App {
     private func coachLine(_ g: Game) -> (Int, String)? {
         if coached || g.night != 1 || g.phase != .day || dragging || showMenu || showHelp { return nil }
         let carried = armedFree ?? word
-        if !g.stones.isEmpty { return (3, "Spell another if you can. Then begin the night.") }
-        if !g.freeStones.isEmpty && carried.isEmpty { return (1, "Drag a free landmark onto the island, or tap letters to spell a noun.") }
+        if !g.landmarks.isEmpty { return (3, "Spell another if you can. Then begin the night.") }
+        if !g.freeLandmarks.isEmpty && carried.isEmpty { return (1, "Drag a free landmark onto the island, or tap letters to spell a noun.") }
         if carried.isEmpty { return (1, "Tap your letters to spell a noun. Stuck? Tap Hint.") }
-        if lex.isStone(carried) { return (2, "Drag the word up onto open ground near a dotted route.") }
+        if lex.isLandmark(carried) { return (2, "Drag the word up onto open ground near a dotted route.") }
         if carried.count >= MIN_WORD && lex.isWord(carried) { return (1, "\(carried.uppercased()) is a modifier: it goes onto a landmark. Spell a noun first.") }
         return (1, "Keep going until it is a noun of 3 letters or more.")
     }
@@ -2308,13 +2308,13 @@ final class App {
         let y0 = BAR_Y
         desk()
         text((g.endless ? "Night \(g.night)" : "Night \(g.night) of \(NIGHTS)"), L, y0 + 8, 240, 28, size: UI.head, weight: 800, serif: true)
-        let left = g.gaps.count + g.gapsToCome
-        text("\(left) \(left == 1 ? "erasure" : "erasures") left · \(g.stones.count) \(g.stones.count == 1 ? "landmark" : "landmarks") standing", L + leftW - 260, y0 + 14, 260, 18, size: UI.small, color: Ink.mute, align: 2)
+        let left = g.erasures.count + g.erasuresToCome
+        text("\(left) \(left == 1 ? "erasure" : "erasures") left · \(g.landmarks.count) \(g.landmarks.count == 1 ? "landmark" : "landmarks") standing", L + leftW - 260, y0 + 14, 260, 18, size: UI.small, color: Ink.mute, align: 2)
         // how far through the night: a groove in the desk filling with light
         let f = 1 - min(1, Double(left) / Double(nightTotal))
         rect(L, y0 + 42, leftW, 7, 0x4a392c, 1, r: 3.5); rect(L, y0 + 42, leftW, 6, Ink.well, 1, r: 3)
         rect(L, y0 + 42, max(6, leftW * f), 6, Ink.amber, 1, r: 3)
-        let sel = selected.flatMap { g.stone($0.c, $0.r) }
+        let sel = selected.flatMap { g.landmark($0.c, $0.r) }
         if let st = sel {
             // its card is open on the map; the desk keeps the one figure worth watching as the night runs
             text(fit("\(st.word.uppercased()) · \(st.dealt) damage dealt tonight", leftW, UI.body, bold: true), L, y0 + 58, leftW, 18, size: UI.body, weight: 800)
@@ -2464,7 +2464,7 @@ final class App {
             }
         } else if helpPage == 2 {
             // too many to read at once, so two leaves: what a landmark's hits do, and what it does by standing
-            let all = Signature.allCases, cut = (all.count + 1) / 2
+            let all = Power.allCases, cut = (all.count + 1) / 2
             let shown = Array(helpLeaf == 0 ? all.prefix(cut) : all.dropFirst(cut))
             para("A word does what it means. Nouns have these as landmarks; verbs and adjectives lend them to one.", cx, top + 6, cw - 216)
             for (i, name) in ["Striking", "Standing"].enumerated() {

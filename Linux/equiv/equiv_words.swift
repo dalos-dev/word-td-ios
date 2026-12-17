@@ -10,8 +10,8 @@ import Foundation
 
 final class RefLexicon {
     private(set) var entries: [String: (Character, Int)] = [:]
-    private(set) var stoneWords: [String] = []
-    private(set) var powers: [String: Signature] = [:]
+    private(set) var landmarkWords: [String] = []
+    private(set) var powers: [String: Power] = [:]
     private var counts: [[UInt8]] = []
     private var fighter: [Bool] = []
 
@@ -22,7 +22,7 @@ final class RefLexicon {
             guard parts.count > 1, let code = parts.first, let k = code.first else { continue }
             let bits = code.dropFirst().split(separator: ".")
             let flags = Int(bits.first ?? "0") ?? 0
-            let pw = bits.count > 1 ? Signature(rawValue: String(bits[1])) : nil
+            let pw = bits.count > 1 ? Power(rawValue: String(bits[1])) : nil
             for w in parts.dropFirst() where w.utf8.count >= MIN_WORD {
                 entries[String(w)] = (k, flags)
                 if let pw = pw { powers[String(w)] = pw }
@@ -35,9 +35,9 @@ final class RefLexicon {
             if let e = entries[w] { entries[w] = (k, e.1) }
         }
         for w in curseWords { if let e = entries[w], e.0 != "-" { powers[w] = .curse } }
-        stoneWords = entries.filter { $0.value.0 != "-" && $0.key.utf8.count <= 9 }.map { $0.key }.sorted()
-        counts.reserveCapacity(stoneWords.count)
-        for w in stoneWords {
+        landmarkWords = entries.filter { $0.value.0 != "-" && $0.key.utf8.count <= 9 }.map { $0.key }.sorted()
+        counts.reserveCapacity(landmarkWords.count)
+        for w in landmarkWords {
             var c = [UInt8](repeating: 0, count: 26)
             for u in w.utf8 { c[Int(u) - 97] += 1 }
             counts.append(c)
@@ -48,7 +48,7 @@ final class RefLexicon {
     func kind(_ w: String) -> Character? { return entries[w]?.0 }
     func flags(_ w: String) -> Int { return entries[w]?.1 ?? 0 }
     func isWord(_ w: String) -> Bool { return entries[w] != nil }
-    func isStone(_ w: String) -> Bool { if let k = entries[w]?.0 { return k != "-" }; return false }
+    func isLandmark(_ w: String) -> Bool { if let k = entries[w]?.0 { return k != "-" }; return false }
     func isTelling(_ w: String) -> Bool { return flags(w) > 0 }
 
     func rackQuality(_ rack: [Character]) -> (words: Int, fighters: Int, harvesters: Int) {
@@ -72,7 +72,7 @@ final class RefLexicon {
             var ok = true
             for j in 0..<26 where c[j] > rc[j] { ok = false; break }
             if !ok { continue }
-            let w = stoneWords[i], n = w.utf8.count
+            let w = landmarkWords[i], n = w.utf8.count
             var score = letterSum(w) * 3 + abs(n - 4) * 5
             if prefer.contains(w) { score -= 40 }
             if entries[w]?.0 == "X" { score += 30 }
@@ -92,8 +92,8 @@ final class RefLexicon {
             for j in 0..<26 where c[j] > rc[j] { ok = false; break }
             if ok {
                 n += 1
-                let p = wordPower(stoneWords[i])
-                if p > bestP { bestP = p; best = stoneWords[i] }
+                let p = wordPower(landmarkWords[i])
+                if p > bestP { bestP = p; best = landmarkWords[i] }
             }
         }
         return (n, best)
@@ -128,9 +128,9 @@ private func compareParse(_ words: String, _ overrides: String, _ t: inout Tally
         t.add(max(a.count, b.count), d)
     }
     // stone words: the array, in order
-    d = abs(old.stoneWords.count - new.stoneWords.count)
-    for i in 0..<min(old.stoneWords.count, new.stoneWords.count) where old.stoneWords[i] != new.stoneWords[i] { d += 1 }
-    t.add(max(old.stoneWords.count, new.stoneWords.count), d)
+    d = abs(old.landmarkWords.count - new.landmarkWords.count)
+    for i in 0..<min(old.landmarkWords.count, new.landmarkWords.count) where old.landmarkWords[i] != new.landmarkWords[i] { d += 1 }
+    t.add(max(old.landmarkWords.count, new.landmarkWords.count), d)
     // powers: every key of either side and its value
     d = 0
     for (w, p) in old.powers where newPowers[w] != p { d += 1 }
@@ -146,7 +146,7 @@ private func compareParse(_ words: String, _ overrides: String, _ t: inout Tally
     var n = 0
     func look(_ w: String) {
         n += 1
-        if old.kind(w) != new.kind(w) || old.flags(w) != new.flags(w) || old.isWord(w) != new.isWord(w) || old.isStone(w) != new.isStone(w)
+        if old.kind(w) != new.kind(w) || old.flags(w) != new.flags(w) || old.isWord(w) != new.isWord(w) || old.isLandmark(w) != new.isLandmark(w)
             || old.isTelling(w) != new.isTelling(w) || old.powers[w] != powerOf(w) { d += 1 }
     }
     for (w, _) in old.entries { look(w) }
@@ -176,7 +176,7 @@ private func fuzzText(_ rng: inout RNG, plain: Bool) -> (String, String, [String
     for _ in 0..<60 { var w = ""; for _ in 0..<rng.int(1, 13) { w.append(letters[rng.int(letters.count)]) }; pool.append(w) }
     pool += ["ass", "tit", "bum", "asses"]
     var text = ""
-    func gap() -> String { return String(repeating: " ", count: rng.int(6) == 0 ? rng.int(2, 4) : 1) }
+    func erasure() -> String { return String(repeating: " ", count: rng.int(6) == 0 ? rng.int(2, 4) : 1) }
     for _ in 0..<rng.int(1, 30) {
         switch rng.int(12) {
         case 0: text += "\n"; continue
@@ -188,7 +188,7 @@ private func fuzzText(_ rng: inout RNG, plain: Bool) -> (String, String, [String
         var line = rng.int(8) == 0 ? " " : ""
         line += (odd ? "-" : String(kindsHere[rng.int(kindsHere.count)])) + flagTexts[rng.int(flagTexts.count)] + tails[rng.int(tails.count)]
         for _ in 0..<rng.int(0, 12) {
-            line += gap() + pool[rng.int(pool.count)]
+            line += erasure() + pool[rng.int(pool.count)]
             if odd && rng.int(3) == 0 { line += ["é", "e\u{301}", "\u{301}", "日本"][rng.int(4)] }
         }
         if rng.int(8) == 0 { line += " " }
@@ -231,7 +231,7 @@ func equivWords() {
     racks.append(Array("LANTERN")); racks.append(Array("l a-n.t3ern é")); racks.append(Array("ÉÉ日本"))
     // every stone word with a letter three times or more, as a rack, and again with one of that letter taken away
     var triples = 0
-    for w in old.stoneWords {
+    for w in old.landmarkWords {
         var c = [Int](repeating: 0, count: 26); for u in w.utf8 { c[Int(u) - 97] += 1 }
         guard let j = c.firstIndex(where: { $0 >= 3 }) else { continue }
         triples += 1
@@ -239,7 +239,7 @@ func equivWords() {
         r.remove(at: r.firstIndex(of: alphabet[j])!); racks.append(r)
     }
     var prng = RNG(7)
-    var manyPrefer = Set<String>(); for _ in 0..<20000 { manyPrefer.insert(old.stoneWords[prng.int(old.stoneWords.count)]) }
+    var manyPrefer = Set<String>(); for _ in 0..<20000 { manyPrefer.insert(old.landmarkWords[prng.int(old.landmarkWords.count)]) }
     let prefers: [Set<String>] = [Set(shoreWords), [], manyPrefer]
     var differing = 0
     // `equiv_words quick` runs one rack in fifty of these (to find a fault sooner); the result that counts is the whole run
@@ -247,7 +247,7 @@ func equivWords() {
     if quick { racks = racks.enumerated().filter { $0.offset % 50 == 0 }.map { $0.element } }
     for r in racks where scansDiffer(new, old, r, prefers) { differing += 1 }
     let which = quick ? "QUICK RUN, one rack in fifty: racks \(racks.count)" : "racks \(racks.count) (\(drawn) drawn from the bag at sizes 3 to 16, \(racks.count - drawn - 2 * triples) edge racks, \(2 * triples) from the \(triples) stone words with a tripled letter)"
-    print("equiv scans (shipped word list): \(which), each against all \(old.stoneWords.count) stone words by rackQuality, spellable and hint with \(prefers.count) preference sets; racks differing \(differing)")
+    print("equiv scans (shipped word list): \(which), each against all \(old.landmarkWords.count) stone words by rackQuality, spellable and hint with \(prefers.count) preference sets; racks differing \(differing)")
     failed = failed || differing != 0
 
     // ---- parse and scans: made-up word lists ----
@@ -259,7 +259,7 @@ func equivWords() {
         let (fnew, fold) = compareParse(w, o, &ft, lookups: pool)
         if ft.different != before && before == 0 {
             print("equiv parse: first made-up list that differs (number \(n)):\n\(w.debugDescription)\noverrides:\n\(o.debugDescription)")
-            print("old stone words:", fold.stoneWords, "\nnew stone words:", fnew.stoneWords)
+            print("old stone words:", fold.landmarkWords, "\nnew stone words:", fnew.landmarkWords)
         }
         lists += 1
         for _ in 0..<12 {

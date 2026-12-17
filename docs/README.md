@@ -10,4 +10,6 @@
 | `process/PACKAGE_BRIEF.md`, `process/REVIEW_BRIEF.md` | The rules given to the threads that made and reviewed the performance and quality changes. | Record |
 
 The audits are records of work done in December 2026. Paths in them are as they were then: `Linux/equiv_*.swift` are now
-under `Linux/equiv/`, `Linux/preview.py` is `tools/preview.py`, and the types `Stone` and `Gap` are now `Landmark` and `Erasure`.
+under `Linux/equiv/`, `Linux/preview.py` is `tools/preview.py`, `Linux/equiv_strand.swift` is `Linux/equiv/equiv_archipelago.swift`, and identifiers were renamed: stone -> landmark, gap -> erasure,
+relic -> curio, strand -> archipelago, Signature -> Power (so `Core/Strand.swift` is `Core/Archipelago.swift`, `Core/Signature.swift`
+is `Core/Powers.swift`, `Core/StoneArt.swift` is `Core/LandmarkArt.swift`).

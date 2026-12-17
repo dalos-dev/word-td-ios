@@ -546,3 +546,7 @@ Still to do, largest first: split `Game.nightTick`, `App.drawPlay` and `tryIslan
 (`stones`, `gaps`, `relic`, `Strand`, `Signature`; see the glossary in ARCHITECTURE.md); bring lines over 160 characters down;
 the 12 remaining force unwraps in Core each carry a comment stating the invariant; `Linux/tests.swift` still has one
 function of about 250 lines.
+
+Later the same day: the remaining old identifiers were renamed (legacy-identifiers 52 -> 9, occurrences 749 -> 31), the two
+test files were reflowed, and the endless night was fixed (a behaviour change; see docs/NOTES.md). The list of work still to do
+above therefore loses its rename item; splitting the three large functions remains the largest one.

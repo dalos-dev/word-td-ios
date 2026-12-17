@@ -2,15 +2,15 @@
 
 import Foundation
 
-// Equivalence check for Core/Strand.swift (performance package C).
+// Equivalence check for Core/Archipelago.swift (performance package C).
 //   core_test equiv_strand
-// RefStrand below is the Strand of commit 8436011 (Core/Strand.swift before package C touched it), copied line for
+// RefStrand below is the Strand of commit 8436011 (Core/Archipelago.swift before package C touched it), copied line for
 // line. The only edits: the class name, `Strand.water/sunk/sand` -> `RefStrand.…` (they are private to each class),
 // and the initialiser takes the word list itself (`init(words:)`; it was `init(lex:)` with `words = lex.stoneWords`
 // as its first statement) so that made-up word lists can be checked as well as the real one.
 // The check builds both for the real lexicon and for made-up lists and compares every stored field and every picture.
 
-final class RefStrand {
+final class RefArchipelago {
     static let W = 540, H = 390, CX = 268, CY = 195
     static let R0 = 22.0
     let words: [String]
@@ -22,7 +22,7 @@ final class RefStrand {
     private var tiers: [UInt8]
 
     init(words ws: [String]) {
-        let W = Strand.W, H = Strand.H
+        let W = Archipelago.W, H = Archipelago.H
         words = ws
         let n = words.count
         tiers = words.map { UInt8(wordTier($0)) }
@@ -33,9 +33,9 @@ final class RefStrand {
         cand.reserveCapacity(W * H)
         for y in 0..<H {
             for x in 0..<W {
-                let dx = Double(x - Strand.CX) + 0.5, dy = Double(y - Strand.CY) + 0.5
+                let dx = Double(x - Archipelago.CX) + 0.5, dy = Double(y - Archipelago.CY) + 0.5
                 let rad = (dx * dx + dy * dy).squareRoot()
-                if rad < Strand.R0 { continue }
+                if rad < Archipelago.R0 { continue }
                 var ang = atan2(dy, dx) * 180 / Double.pi + 90
                 if ang < 0 { ang += 360 }
                 if ang >= 360 { ang -= 360 }
@@ -62,7 +62,7 @@ final class RefStrand {
             for (j, wi) in ws.enumerated() { pixelOf[wi] = chunk[j].2; wordAt[Int(chunk[j].2)] = Int32(wi) }
             if ws.count > 900 {
                 let a = mid * Double.pi / 180
-                labels.append((String(UnicodeScalar(UInt8(65 + l))), Double(Strand.CX) + sin(a) * (rmax + 10), Double(Strand.CY) - cos(a) * (rmax + 10)))
+                labels.append((String(UnicodeScalar(UInt8(65 + l))), Double(Archipelago.CX) + sin(a) * (rmax + 10), Double(Archipelago.CY) - cos(a) * (rmax + 10)))
             }
             start += ws.count
         }
@@ -71,7 +71,7 @@ final class RefStrand {
 
     func tier(_ i: Int) -> Int { return Int(tiers[i]) }
     func index(of word: String) -> Int? { return indexOf[word] }
-    func position(_ i: Int) -> (Int, Int) { let p = Int(pixelOf[i]); return (p % Strand.W, p / Strand.W) }
+    func position(_ i: Int) -> (Int, Int) { let p = Int(pixelOf[i]); return (p % Archipelago.W, p / Archipelago.W) }
 
     /// The grain at, or nearest to, a point on the strand.
     func grain(nearX x: Int, y: Int) -> Int? {
@@ -80,8 +80,8 @@ final class RefStrand {
         for dy in -9...9 {
             for dx in -9...9 {
                 let px = x + dx, py = y + dy
-                if px < 0 || py < 0 || px >= Strand.W || py >= Strand.H { continue }
-                let wi = wordAt[py * Strand.W + px]
+                if px < 0 || py < 0 || px >= Archipelago.W || py >= Archipelago.H { continue }
+                let wi = wordAt[py * Archipelago.W + px]
                 if wi < 0 { continue }
                 let d = dx * dx + dy * dy
                 if d < bd { bd = d; best = Int(wi) }
@@ -95,15 +95,15 @@ final class RefStrand {
     private static let sand = RGB(0xead9a6)
 
     private func colour(_ i: Int, kept: Bool) -> RGB {
-        let t = Int(tiers[i]), base = RefStrand.water[t]
+        let t = Int(tiers[i]), base = RefArchipelago.water[t]
         if !kept { return base }
-        let k = RefStrand.sunk[t], s = RefStrand.sand
+        let k = RefArchipelago.sunk[t], s = RefArchipelago.sand
         return RGB(Int(Double(s.r) * (1 - k) + Double(base.r) * k), Int(Double(s.g) * (1 - k) + Double(base.g) * k), Int(Double(s.b) * (1 - k) + Double(base.b) * k))
     }
 
     /// The whole strand as an image.
     func render(kept: Set<String>) -> Canvas {
-        let W = Strand.W, H = Strand.H
+        let W = Archipelago.W, H = Archipelago.H
         let cv = Canvas(W, H, fill: RGB(0x3a5967))
         for i in 0..<words.count where pixelOf[i] >= 0 {
             let p = Int(pixelOf[i])
@@ -125,7 +125,7 @@ final class RefStrand {
             cv.set(p % W, p / W, colour(i, kept: true))
         }
         // the home island and its light
-        let cx = Strand.CX, cy = Strand.CY, r0 = Int(Strand.R0)
+        let cx = Archipelago.CX, cy = Archipelago.CY, r0 = Int(Archipelago.R0)
         func disc(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RGB) {
             let mx = Double(x0 + x1) / 2, my = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2 + 0.5, ry = Double(y1 - y0) / 2 + 0.5
             for y in y0...y1 { for x in x0...x1 {
@@ -198,7 +198,7 @@ private struct EquivTally { var cases = 0, different = 0
 }
 
 /// Every stored field of the two charts, one comparison per stored entry. `probes` are extra strings looked up by name.
-private func equivFields(_ old: RefStrand, _ new: Strand, probes: [String]) -> EquivTally {
+private func equivFields(_ old: RefArchipelago, _ new: Archipelago, probes: [String]) -> EquivTally {
     var t = EquivTally()
     t.add(old.words.count == new.words.count)
     let n = min(old.words.count, new.words.count)
@@ -236,13 +236,13 @@ private func equivSortBound(_ g: Int) -> Int {
     return Int(s.rounded(.up))
 }
 
-func equivStrand() {
+func equivArchipelago() {
     let lex = loadLex()
-    let real = lex.stoneWords
+    let real = lex.landmarkWords
     var ascending = true
     for i in 1..<real.count where !(real[i - 1] < real[i]) { ascending = false }
     print("stone words", real.count, "strictly ascending:", ascending ? "yes" : "NO")
-    let old = RefStrand(words: real), new = Strand(lex: lex)
+    let old = RefArchipelago(words: real), new = Archipelago(lex: lex)
 
     // 1. every stored field, real lexicon
     var probes = ["", "a", "zzzzzzzzzz", "Oak", "oak ", "o", "aa", "zyzzyvas", "é"] + real.prefix(2000).map { $0 + "q" } + real.suffix(2000).map { String($0.dropLast()) }
@@ -264,8 +264,8 @@ func equivStrand() {
     var run = Set<String>(); let at = real.count / 3; for i in at..<(at + 300) { run.insert(real[i]) }      // neighbours in the list
     keptSets.append(run)
     var near = Set<String>()                                                                              // neighbours on the chart
-    for dy in -6...6 { for dx in -6...6 { let w = old.wordAt[(120 + dy) * Strand.W + 200 + dx]; if w >= 0 && (dx + dy) % 2 == 0 { near.insert(real[Int(w)]) } } }
-    for dy in -3...3 { for dx in -3...3 { let w = old.wordAt[(Strand.CY + 22 + dy) * Strand.W + Strand.CX + dx]; if w >= 0 { near.insert(real[Int(w)]) } } }   // on the shore
+    for dy in -6...6 { for dx in -6...6 { let w = old.wordAt[(120 + dy) * Archipelago.W + 200 + dx]; if w >= 0 && (dx + dy) % 2 == 0 { near.insert(real[Int(w)]) } } }
+    for dy in -3...3 { for dx in -3...3 { let w = old.wordAt[(Archipelago.CY + 22 + dy) * Archipelago.W + Archipelago.CX + dx]; if w >= 0 { near.insert(real[Int(w)]) } } }   // on the shore
     keptSets.append(near)
     keptSets.append(Set(real))
     var charts = EquivTally(), views = EquivTally(), glasses = EquivTally()
@@ -274,7 +274,7 @@ func equivStrand() {
     func view(_ p: (Canvas, Canvas), _ cx: Double, _ cy: Double, _ zoom: Double, _ w: Int, _ h: Int) {
         views.add(equivSame(old.view(from: p.0, cx: cx, cy: cy, zoom: zoom, w: w, h: h), new.view(from: p.1, cx: cx, cy: cy, zoom: zoom, w: w, h: h)))
     }
-    let W = Strand.W, H = Strand.H
+    let W = Archipelago.W, H = Archipelago.H
     // the views the screen can ask for: zoom doubling from 2 to 32, centre kept inside the chart
     for z in [2.0, 4, 8, 16, 32] { for _ in 0..<40 {
         let hw = Double(W) / 2 / z, hh = Double(H) / 2 / z
@@ -316,7 +316,7 @@ func equivStrand() {
     var made = EquivTally(), madePics = EquivTally()
     for (name, ws) in lists {
         for i in ws.indices.dropFirst() where ws[i - 1] >= ws[i] { print("  list not strictly ascending (Strand.init would stop):", name); exit(1) }
-        let o = RefStrand(words: ws), s = Strand(words: ws)
+        let o = RefArchipelago(words: ws), s = Archipelago(words: ws)
         let t = equivFields(o, s, probes: ["", "oak", "zzzz", "aaaa", "a"])
         var kept = Set<String>(); for _ in 0..<min(50, ws.count) { kept.insert(ws[rng.int(ws.count)]) }
         let same = equivSame(o.render(kept: kept), s.render(kept: kept))
@@ -328,7 +328,7 @@ func equivStrand() {
     print("made-up lists pictures: cases \(madePics.cases), different \(madePics.different)")
 
     // 4. control: the comparison must be able to fail. One word fewer, and a different set of kept words.
-    let other = Strand(words: Array(real.dropFirst()))
+    let other = Archipelago(words: Array(real.dropFirst()))
     let c = equivFields(old, other, probes: [])
     let cp = equivSame(old.render(kept: ["oak"]), new.render(kept: ["elm"])), cv = equivSame(old.view(from: pairs[1].0, cx: 300, cy: 150, zoom: 8, w: W, h: H), new.view(from: pairs[1].1, cx: 301, cy: 150, zoom: 8, w: W, h: H))
     print("control (must differ): fields different \(c.different) of \(c.cases), picture \(cp ? "SAME" : "different"), view \(cv ? "SAME" : "different")")
@@ -348,7 +348,7 @@ func equivStrand() {
         }
     }
     var cand = 0, scores = Set<Int>()
-    for y in 0..<H { for x in 0..<W { let dx = Double(x - Strand.CX) + 0.5, dy = Double(y - Strand.CY) + 0.5; if (dx * dx + dy * dy).squareRoot() >= Strand.R0 { cand += 1 } } }
+    for y in 0..<H { for x in 0..<W { let dx = Double(x - Archipelago.CX) + 0.5, dy = Double(y - Archipelago.CY) + 0.5; if (dx * dx + dy * dy).squareRoot() >= Archipelago.R0 { cand += 1 } } }
     for w in real { scores.insert(letterSum(w) + 2 * w.utf8.count) }
     print("counts: words \(real.count), letters \(letters), pixels \(W * H), pixels outside the island \(cand)")
     print("counts: words per first letter \(groups)")

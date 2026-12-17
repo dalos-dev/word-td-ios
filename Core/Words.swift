@@ -87,7 +87,7 @@ let MIN_WORD = 3
 final class Lexicon {
     /// word -> (kind letter, flags: 1 verb, 2 adjective, 4 adverb)
     private(set) var entries: [String: (Character, Int)] = [:]
-    private(set) var stoneWords: [String] = []
+    private(set) var landmarkWords: [String] = []
     // One entry per stone word, for "what can this rack make":
     private var sigs: [UInt64] = []          // which letters it has (bits 0-25), which it has twice (26-51), and flags
     private var letterSets: [UInt64] = []    // bits 0-25 of `sigs` again, two words to an entry, four words to a step
@@ -105,30 +105,30 @@ final class Lexicon {
         // both tables are filled as locals (the stored ones cost an access check on every insert) and put back at the end
         var table: [String: (Character, Int)] = [:]
         table.reserveCapacity(110_000)
-        var signatures = lexPowers
+        var powers = lexPowers
         lexPowers = [:]
-        var stones = StoneList()
+        var landmarks = LandmarkList()
         var text = words
         let read: Bool = text.withUTF8 { bytes in
             guard Lexicon.oneBytePerCharacter(bytes) else { return false }
-            Lexicon.readLines(bytes, &table, &signatures, &stones)
+            Lexicon.readLines(bytes, &table, &powers, &landmarks)
             return true
         }
         if !read {
-            Lexicon.readLinesByCharacter(words, &table, &signatures)
-            stones.unsettled = Array(table.keys)
+            Lexicon.readLinesByCharacter(words, &table, &powers)
+            landmarks.unsettled = Array(table.keys)
         }
         for line in overrides.split(separator: "\n") {
             let parts = line.split(separator: " ")
             guard parts.count == 2, parts[1].count == 1, let k = parts[1].first else { continue }
             let w = String(parts[0])
-            if let e = table[w] { table[w] = (k, e.1); stones.unsettled.append(w) }
+            if let e = table[w] { table[w] = (k, e.1); landmarks.unsettled.append(w) }
         }
-        for w in curseWords { if let e = table[w], e.0 != "-" { signatures[w] = .curse } }
-        stones.settle(table)
+        for w in curseWords { if let e = table[w], e.0 != "-" { powers[w] = .curse } }
+        landmarks.settle(table)
         entries = table
-        lexPowers = signatures
-        fillStoneTables(stones)
+        lexPowers = powers
+        fillLandmarkTables(landmarks)
     }
 
     /// True when every Character of the text is one byte, so that splitting its bytes at "\n", " " and "." is splitting
@@ -151,13 +151,13 @@ final class Lexicon {
 
     /// The word list, read as bytes. A line is a code and then the words that share it, separated by spaces.
     private static func readLines(_ bytes: UnsafeBufferPointer<UInt8>, _ table: inout [String: (Character, Int)],
-                                  _ signatures: inout [String: Signature], _ stones: inout StoneList) {
+                                  _ powers: inout [String: Power], _ landmarks: inout LandmarkList) {
         let end = bytes.count
-        stones.reserve(end / (MIN_WORD + 1))        // a word and the space before it take at least that many bytes
+        landmarks.reserve(end / (MIN_WORD + 1))        // a word and the space before it take at least that many bytes
         var i = 0
         while i < end {
-            var k: Character = "-", flags = 0, pw: Signature? = nil
-            var haveCode = false, stoneFlags: Int? = nil
+            var k: Character = "-", flags = 0, pw: Power? = nil
+            var haveCode = false, landmarkFlags: Int? = nil
             while i < end && bytes[i] != 10 {
                 if bytes[i] == 32 { i += 1; continue }
                 let start = i
@@ -166,16 +166,16 @@ final class Lexicon {
                 if !haveCode {
                     haveCode = true
                     (k, flags, pw) = readCode(token)
-                    stoneFlags = StoneList.flags(k)
+                    landmarkFlags = LandmarkList.flags(k)
                 } else if token.count >= MIN_WORD {
                     let w = String(decoding: token, as: UTF8.self)
                     let before = table.count
                     table[w] = (k, flags)
-                    if let pw = pw { signatures[w] = pw }
-                    if let f = stoneFlags, token.count <= 9 {
-                        if let key = StoneList.pack(token) { stones.add(key, f, w) } else { stones.unsettled.append(w) }
+                    if let pw = pw { powers[w] = pw }
+                    if let f = landmarkFlags, token.count <= 9 {
+                        if let key = LandmarkList.pack(token) { landmarks.add(key, f, w) } else { landmarks.unsettled.append(w) }
                     }
-                    if table.count == before { stones.unsettled.append(w) }         // met before
+                    if table.count == before { landmarks.unsettled.append(w) }         // met before
                 }
             }
             i += 1
@@ -183,7 +183,7 @@ final class Lexicon {
     }
 
     /// A code is kind + flags, then ".power" when the word's meaning gives it one.
-    private static func readCode(_ code: UnsafeBufferPointer<UInt8>) -> (Character, Int, Signature?) {
+    private static func readCode(_ code: UnsafeBufferPointer<UInt8>) -> (Character, Int, Power?) {
         var bits: [String] = []
         var i = 1
         while i < code.count {
@@ -192,20 +192,20 @@ final class Lexicon {
             while i < code.count && code[i] != 46 { i += 1 }
             bits.append(String(decoding: UnsafeBufferPointer(rebasing: code[start..<i]), as: UTF8.self))
         }
-        return (Character(UnicodeScalar(code[0])), Int(bits.first ?? "0") ?? 0, bits.count > 1 ? Signature(rawValue: bits[1]) : nil)
+        return (Character(UnicodeScalar(code[0])), Int(bits.first ?? "0") ?? 0, bits.count > 1 ? Power(rawValue: bits[1]) : nil)
     }
 
     /// The word list, read as Characters: for text `oneBytePerCharacter` turns away. The shipped list never comes here.
-    private static func readLinesByCharacter(_ words: String, _ table: inout [String: (Character, Int)], _ signatures: inout [String: Signature]) {
+    private static func readLinesByCharacter(_ words: String, _ table: inout [String: (Character, Int)], _ powers: inout [String: Power]) {
         for line in words.split(separator: "\n") {
             let parts = line.split(separator: " ")
             guard parts.count > 1, let code = parts.first, let k = code.first else { continue }
             let bits = code.dropFirst().split(separator: ".")
             let flags = Int(bits.first ?? "0") ?? 0
-            let pw = bits.count > 1 ? Signature(rawValue: String(bits[1])) : nil
+            let pw = bits.count > 1 ? Power(rawValue: String(bits[1])) : nil
             for w in parts.dropFirst() where w.utf8.count >= MIN_WORD {
                 table[String(w)] = (k, flags)
-                if let pw = pw { signatures[String(w)] = pw }
+                if let pw = pw { powers[String(w)] = pw }
             }
         }
     }
@@ -213,7 +213,7 @@ final class Lexicon {
     /// The stone words (entries that are not telling-only and have at most nine letters) on their way to alphabetical
     /// order. Each is packed into one integer, five bits a letter with the first letter highest, so integer order is
     /// alphabetical order and the words are sorted as integers.
-    private struct StoneList {
+    private struct LandmarkList {
         /// Words as the reader met them, each on a line whose kind makes stones.
         var words: [String] = []
         /// One for each of `words`: the packed word, and its place in `words` above two flag bits (-1 once struck out).
@@ -251,8 +251,8 @@ final class Lexicon {
             sort()
             var late: [(UInt64, Int, String)] = []
             for w in Set(unsettled) {
-                let now = w.utf8.count <= 9 ? table[w].flatMap { StoneList.flags($0.0) } : nil
-                guard let key = StoneList.pack(w.utf8) else {
+                let now = w.utf8.count <= 9 ? table[w].flatMap { LandmarkList.flags($0.0) } : nil
+                guard let key = LandmarkList.pack(w.utf8) else {
                     precondition(now == nil, "a stone word is spelled a to z")
                     continue
                 }
@@ -301,12 +301,12 @@ final class Lexicon {
     }
 
     /// `stoneWords` and the tables the scans read, from the settled list.
-    private func fillStoneTables(_ stones: StoneList) {
-        let n = stones.items.count
+    private func fillLandmarkTables(_ landmarks: LandmarkList) {
+        let n = landmarks.items.count
         var words: [String] = [], sigs: [UInt64] = [], powers: [UInt8] = [], hintScores: [Int16] = []
         words.reserveCapacity(n); sigs.reserveCapacity(n); powers.reserveCapacity(n); hintScores.reserveCapacity(n)
         let values = letterValues
-        for item in stones.items where item.tag >= 0 {
+        for item in landmarks.items where item.tag >= 0 {
             var once: UInt64 = 0, twice: UInt64 = 0, thrice: UInt64 = 0
             var sum = 0, length = 0
             var rest = item.key << 19                   // the first letter in the top five bits
@@ -323,7 +323,7 @@ final class Lexicon {
             var sig = once | twice << 26
             if thrice != 0 { sig |= Lexicon.tripled }
             if item.tag & 1 != 0 { sig |= Lexicon.fighter }
-            words.append(stones.words[item.tag >> 2])
+            words.append(landmarks.words[item.tag >> 2])
             sigs.append(sig)
             // the same sums as wordPower, and as the suggestion score: plain letters and four or five of them read as
             // everyday words; rare letters and long words do not; plain words (flag 2) make weak stones
@@ -337,13 +337,13 @@ final class Lexicon {
             let shift = UInt64(i % 2 * 32)
             sets[i / 2] = sets[i / 2] & ~(0xffffffff << shift) | (sigs[i] & 0x3ffffff) << shift
         }
-        stoneWords = words; self.sigs = sigs; self.powers = powers; self.hintScores = hintScores; letterSets = sets
+        landmarkWords = words; self.sigs = sigs; self.powers = powers; self.hintScores = hintScores; letterSets = sets
     }
 
     func kind(_ w: String) -> Character? { return entries[w]?.0 }
     func flags(_ w: String) -> Int { return entries[w]?.1 ?? 0 }
     func isWord(_ w: String) -> Bool { return entries[w] != nil }
-    func isStone(_ w: String) -> Bool { if let k = entries[w]?.0 { return k != "-" }; return false }
+    func isLandmark(_ w: String) -> Bool { if let k = entries[w]?.0 { return k != "-" }; return false }
     func isTelling(_ w: String) -> Bool { return flags(w) > 0 }
 
     /// How many of each letter a to z the rack holds.
@@ -368,7 +368,7 @@ final class Lexicon {
     /// The whole test, for the words `tripled` marks: every letter of stone word `i` taken from the rack's counts.
     private func spells(_ i: Int, _ rc: [UInt8]) -> Bool {
         var left = rc
-        for u in stoneWords[i].utf8 {
+        for u in landmarkWords[i].utf8 {
             let j = Int(u) - 97
             if left[j] == 0 { return false }
             left[j] -= 1
@@ -416,10 +416,10 @@ final class Lexicon {
             var score = Int(hintScores[i])
             // not one that cannot attack, nor one that even preferred would not be the better suggestion
             if sig & Lexicon.fighter == 0 || score - 40 >= bestScore { return }
-            if prefer.contains(stoneWords[i]) { score -= 40 }
+            if prefer.contains(landmarkWords[i]) { score -= 40 }
             if score < bestScore { bestScore = score; best = i }
         }
-        return best < 0 ? nil : stoneWords[best]
+        return best < 0 ? nil : landmarkWords[best]
     }
 
     /// How many stone words the letters can spell, and the strongest of them.
@@ -431,6 +431,6 @@ final class Lexicon {
             n += 1
             if Int(powers[i]) > bestP { bestP = Int(powers[i]); best = i }
         }
-        return (n, best < 0 ? nil : stoneWords[best])
+        return (n, best < 0 ? nil : landmarkWords[best])
     }
 }

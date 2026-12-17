@@ -87,13 +87,13 @@ func uiShots(_ dir: String, safe: Double) {
         raise(a, "wolf", at: spots[spots.count / 2]); raise(a, "lamp", at: spots[spots.count - 1])
         // a landmark carrying everything it can: three modifiers and whatever combos they make
         g.perks.insert("annotated")
-        if let s = g.stones.first {
+        if let s = g.landmarks.first {
             for w in ["burn", "rotten", "freeze", "sharp", "explode"] { g.rack = Array(w) + Array("aeiou"); _ = g.tell(w, s.c, s.r) }
             g.rack = Array("gkljnsiiae"); a.build()
             a.update(4); tile(a, s.c, s.r); shots.snap(a, "card-full")
         }
         g.rack = Array("burnsharpq"); a.build(); spell(a, "sharp")
-        if let s = g.stones.last {
+        if let s = g.landmarks.last {
             let f = a.trayFrame
             a.touchDown(f.x + 40, f.y + 20); a.touchMove(f.x + 60, f.y - 20); a.touchMove(Double(MAP_X0 + s.c * TILE) + 12, MAP_Y + Double(s.r * TILE) + 12 + 34); shots.snap(a, "drag-modifier"); a.touchCancel(); a.build()
         }
@@ -109,7 +109,7 @@ func uiShots(_ dir: String, safe: Double) {
     a.update(4)
     tap(a, "Begin night"); for _ in 0..<70 { a.update(1.0 / 30) }
     shots.snap(a, "night")
-    if let s = g.stones.first { tile(a, s.c, s.r); shots.snap(a, "night-selected") }
+    if let s = g.landmarks.first { tile(a, s.c, s.r); shots.snap(a, "night-selected") }
     tap(a, "Pause"); shots.snap(a, "night-paused"); tap(a, "Menu"); shots.snap(a, "night-menu"); tap(a, "Back to the island"); tap(a, "Resume")
     var guardN = 0
     while g.phase == .night && guardN < 40000 { a.update(1.0 / 30); guardN += 1 }
@@ -127,10 +127,10 @@ func uiShots(_ dir: String, safe: Double) {
     if let g2 = a.game {
         let sp = openTiles(g2)
         if sp.count > 3 { raise(a, "wall", at: sp[0]); raise(a, "wolf", at: sp[1]); raise(a, "fire", at: sp[2]) }
-        for s in g2.stones { s.maxhp = 90000; s.hp = 90000 }
+        for s in g2.landmarks { s.maxhp = 90000; s.hp = 90000 }
         g2.night = NIGHTS; a.build(); tap(a, "Begin night")
         var k = 0
-        while g2.phase == .night && k < 4000 && !g2.gaps.contains(where: { $0.kind == 3 }) { a.update(1.0 / 30); k += 1 }
+        while g2.phase == .night && k < 4000 && !g2.erasures.contains(where: { $0.kind == 3 }) { a.update(1.0 / 30); k += 1 }
         for _ in 0..<20 { a.update(1.0 / 30) }
         shots.snap(a, "night-deletion")
     }

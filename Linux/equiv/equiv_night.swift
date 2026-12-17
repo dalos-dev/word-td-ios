@@ -24,19 +24,19 @@ private let nightGiveUp = 50_000
 /// standing on a landmark's own tile on the top row (the step leads off the map), and a step onto a tile that is none
 /// of the ten tile letters (only a damaged save holds one).
 func nightFrozen<E: EqGame>(_ g: E) -> String? {
-    if g.stones.isEmpty { return nil }
+    if g.landmarks.isEmpty { return nil }
     var field: [Cell: Int]? = nil
-    for e in g.gaps where !e.dead {
+    for e in g.erasures where !e.dead {
         let c = e.p.c, r = e.p.r
         var beside = false
-        for (a, w) in fourWays where g.stone(c + a, r + w) != nil { beside = true }
+        for (a, w) in fourWays where g.landmark(c + a, r + w) != nil { beside = true }
         if beside { continue }
-        if g.stone(c, r) != nil {
+        if g.landmark(c, r) != nil {
             if r == 0 { return "erasure \(e.id) stands on the landmark at \(c),0 with none beside it: its step leads off the map" }
             continue
         }
-        var near = g.stones[0].cell, nd = Int.max
-        for s in g.stones {
+        var near = g.landmarks[0].cell, nd = Int.max
+        for s in g.landmarks {
             let d = abs(s.c - c) + abs(s.r - r)
             if d < nd { nd = d; near = s.cell }
         }
@@ -72,9 +72,9 @@ private struct NightTally {
 }
 
 private func nightSay(_ g: Game) -> String {
-    let st = g.stones.map { "\($0.word)@\($0.c),\($0.r) \($0.kind) hp \($0.hp)/\($0.maxhp) atk \($0.atk) heal \($0.heal) \($0.powers.map { $0.rawValue })" }
-    let er = g.gaps.prefix(6).map { "#\($0.id) kind \($0.kind) @\($0.p.c),\($0.p.r) hp \($0.hp)/\($0.maxhp) atk \($0.atk) stun \($0.stun)" }
-    return "\(g.word) night \(g.night) beat \(g.tick) \(g.phase) curios \(g.relics.map { $0.rawValue }) landmarks \(st) erasures \(g.gaps.count) \(er)"
+    let st = g.landmarks.map { "\($0.word)@\($0.c),\($0.r) \($0.kind) hp \($0.hp)/\($0.maxhp) atk \($0.atk) heal \($0.heal) \($0.powers.map { $0.rawValue })" }
+    let er = g.erasures.prefix(6).map { "#\($0.id) kind \($0.kind) @\($0.p.c),\($0.p.r) hp \($0.hp)/\($0.maxhp) atk \($0.atk) stun \($0.stun)" }
+    return "\(g.word) night \(g.night) beat \(g.tick) \(g.phase) curios \(g.curios.map { $0.rawValue }) landmarks \(st) erasures \(g.erasures.count) \(er)"
 }
 
 /// A night made up from a number: an island, a wave number, curios, landmarks set where a bot would not think to
@@ -84,7 +84,7 @@ private func nightMadeUp(_ i: Int, _ L: EqLists) -> Game? {
     let tier = i % 8 + 1
     let g = Game(lex: L.lex, word: L.byTier[tier][rng.int(L.byTier[tier].count)], seed: UInt64(rng.int(1 << 16)))
     g.night = 1 + rng.int(rng.int(3) == 0 ? 30 : 12)
-    for _ in 0..<rng.int(6) where rng.int(2) == 0 { g.addRelic(Relic.allCases[rng.int(Relic.allCases.count)]) }
+    for _ in 0..<rng.int(6) where rng.int(2) == 0 { g.addCurio(Curio.allCases[rng.int(Curio.allCases.count)]) }
     // 0: a few landmarks that cannot attack; 1: healers and stunners; 2: a few stunners alone against a late wave
     // (erasures that mend, held by stuns and hardly hurt); otherwise a mix
     let style = rng.int(8)
@@ -96,7 +96,7 @@ private func nightMadeUp(_ i: Int, _ L: EqLists) -> Game? {
         case 0: w = L.byKind[3].isEmpty ? "oak" : L.byKind[3][rng.int(L.byKind[3].count)]                 // Material: no attack
         case 2: w = L.byKind[8].isEmpty ? "oak" : L.byKind[8][rng.int(L.byKind[8].count)]                 // Idea: stuns what it hits
         case 1: let kk = L.byKind[[5, 8, 3][rng.int(3)]]; w = kk.isEmpty ? "oak" : kk[rng.int(kk.count)]     // Person, Idea, Material
-        default: w = rng.int(3) == 0 ? L.powerStones[rng.int(L.powerStones.count)] : L.stones[rng.int(L.stones.count)].word
+        default: w = rng.int(3) == 0 ? L.powerLandmarks[rng.int(L.powerLandmarks.count)] : L.landmarks[rng.int(L.landmarks.count)].word
         }
         var p = Cell(rng.int(COLS), rng.int(ROWS))
         let k = rng.int(10)
@@ -107,19 +107,19 @@ private func nightMadeUp(_ i: Int, _ L: EqLists) -> Game? {
             let path = paths[rng.int(paths.count)]
             let m = path[rng.int(path.count)]
             p = Cell(m.c + rng.int(-2, 3), m.r + rng.int(-2, 3))
-        } else if k < 9, let s = g.stones.last {
+        } else if k < 9, let s = g.landmarks.last {
             let way = fourWays[rng.int(4)]
             p = Cell(s.c + way.0, s.r + way.1)
         }
         g.rack = Array(w)
         g.place(w, p.c, p.r)
     }
-    for s in g.stones where rng.int(3) == 0 {
+    for s in g.landmarks where rng.int(3) == 0 {
         let w = rng.int(4) > 0 ? L.gifts[rng.int(L.gifts.count)] : L.plainTellings[rng.int(L.plainTellings.count)]
         g.rack = Array(w)
         g.tell(w, s.c, s.r)
     }
-    for s in g.stones where rng.int(4) == 0 { s.atkAdd += rng.int(8) * g.night; s.hpAdd += rng.int(60) * g.night; s.stats(); s.hp = s.maxhp }
+    for s in g.landmarks where rng.int(4) == 0 { s.atkAdd += rng.int(8) * g.night; s.hpAdd += rng.int(60) * g.night; s.stats(); s.hp = s.maxhp }
     if rng.int(8) == 0 { for _ in 0..<(1 + rng.int(8)) { g.island.g[rng.int(ROWS)][rng.int(COLS)] = Array(" ZK?")[rng.int(4)] } }
     if rng.int(8) == 0 { for _ in 0..<(1 + rng.int(8)) { g.island.g[rng.int(ROWS)][rng.int(COLS)] = Array("#T.w~=osg.")[rng.int(10)] } }
     g.beginNight()
@@ -149,10 +149,10 @@ func equivNight() {
             }
             different += 1
             // the old engine alone, to the end of that night or to the beat it is given up at
-            let before = a.gaps.count
+            let before = a.erasures.count
             while a.phase == .night && a.tick < nightGiveUp { _ = a.nightTick() }
             let old: String
-            if a.phase == .night { oldEndless += 1; old = "still running at beat \(a.tick), \(a.gaps.count) erasures (\(before) at the difference), \(a.gapsToCome) to come" }
+            if a.phase == .night { oldEndless += 1; old = "still running at beat \(a.tick), \(a.erasures.count) erasures (\(before) at the difference), \(a.erasuresToCome) to come" }
             else { oldEnded += 1; old = "ended at beat \(a.tick): \(a.phase)" }
             // the fixed engine alone, to the end of that night
             while b.phase == .night && b.tick < nightGiveUp { _ = b.nightTick() }
@@ -194,7 +194,7 @@ func equivNight() {
     var tries = 0
     while tries < 40000 && byTier[1...].contains(where: { $0.count < 20 }) {
         tries += 1
-        let w = lex.stoneWords[pick.int(lex.stoneWords.count)], t = wordTier(w)
+        let w = lex.landmarkWords[pick.int(lex.landmarkWords.count)], t = wordTier(w)
         if byTier[t].count < 20 { byTier[t].append(w) }
     }
     var analyzed = 0, analyzedFrozen = 0

@@ -67,7 +67,7 @@ func uiRun(_ outDir: String, word: String) {
     }
     func spot(_ kind: Character) -> Cell? {
         var routeTiles = Set<Cell>()
-        if g.stones.isEmpty { for p in g.island.paths { for c in p { routeTiles.insert(c) } } }
+        if g.landmarks.isEmpty { for p in g.island.paths { for c in p { routeTiles.insert(c) } } }
         else { for l in g.island.lanes { for c in g.predictedRoute(l) { routeTiles.insert(c) } } }
         let reach = max(1.0, kinds[kind]!.reach)
         var best: Cell? = nil; var bs = -1e9
@@ -76,7 +76,7 @@ func uiRun(_ outDir: String, word: String) {
             if kind == "N" { for (a, b) in fourWays where "osg".contains(g.at(c + a, r + b)) { sc += 10 } }
             else {
                 for t in routeTiles where Game.inRange(reach, c, r, t.c, t.r) { sc += 1 }
-                for (a, b) in fourWays where g.stone(c + a, r + b) != nil { sc += 0.5 }
+                for (a, b) in fourWays where g.landmark(c + a, r + b) != nil { sc += 0.5 }
                 if routeTiles.contains(Cell(c, r)) { sc -= 0.4 }
             }
             if sc > bs { bs = sc; best = Cell(c, r) }
@@ -92,7 +92,7 @@ func uiRun(_ outDir: String, word: String) {
         var n = 0
         while n < 5, let w = lex.spellable(g.rack).best {
             n += 1
-            let before = g.stones.count
+            let before = g.landmarks.count
             spell(w)
             guard let p = spot(lex.kind(w)!) else { break }
             if !snapped { shots.snap(app, "day1-spelled") }
@@ -107,8 +107,8 @@ func uiRun(_ outDir: String, word: String) {
                 if !snapped { shots.snap(app, "day1-drag-on-tile"); snapped = true }
                 app.touchUp(tx, ty); app.build()
             } else { tapTile(p.c, p.r); tapTile(p.c, p.r) }
-            check(g.stones.count == before + 1, "stone set by taps: \(w)")
-            if !movedOnce, let st = g.stones.last, let dest = spot(st.kind), dest != st.cell {
+            check(g.landmarks.count == before + 1, "stone set by taps: \(w)")
+            if !movedOnce, let st = g.landmarks.last, let dest = spot(st.kind), dest != st.cell {
                 movedOnce = true
                 let from = st.cell
                 let sx = Double(MAP_X0 + from.c * TILE) + 12, sy = MAP_Y + Double(from.r * TILE) + 12
@@ -116,13 +116,13 @@ func uiRun(_ outDir: String, word: String) {
                 app.touchDown(sx, sy); app.touchMove(sx + 12, sy); app.touchMove(tx, ty); app.build()
                 shots.snap(app, "day1-moving-stone")
                 app.touchUp(tx, ty); app.build()
-                check(st.cell == dest && g.stone(from.c, from.r) == nil, "stone moved by drag")
+                check(st.cell == dest && g.landmark(from.c, from.r) == nil, "stone moved by drag")
                 app.update(0.1); shots.snap(app, "day1-moved")
             }
         }
         if g.night == 1 {
             // select a stone to see its info
-            let s = g.stones[0]; tapTile(s.c, s.r); shots.snap(app, "day1-placed")
+            let s = g.landmarks[0]; tapTile(s.c, s.r); shots.snap(app, "day1-placed")
         } else if g.night == 3 { shots.snap(app, "day3") }
         _ = app.tapLabel("Rack +2"); app.build()
         check(app.tapLabel("Begin night"), "begin night"); app.build()
@@ -131,12 +131,12 @@ func uiRun(_ outDir: String, word: String) {
         _ = app.tapLabel("4x")
         while g.phase == .night && frames < 20000 {
             app.update(1.0 / 30); frames += 1
-            if g.gaps.count >= 1 && frames > 45 && (g.night == 2 || g.night == 5) && !nightSnap.contains(g.night) { app.update(0.02); nightSnap.insert(g.night); shots.snap(app, "night\(g.night)-mid") }
+            if g.erasures.count >= 1 && frames > 45 && (g.night == 2 || g.night == 5) && !nightSnap.contains(g.night) { app.update(0.02); nightSnap.insert(g.night); shots.snap(app, "night\(g.night)-mid") }
         }
         shots.snap(app, "after-night\(g.night)")
         if g.phase == .dawn { check(app.tapLabel("Start day"), "go on"); app.build() }
     }
-    print("ended", g.phase, "night", g.night, "stones", g.stones.count, "kills", g.kills, "res", g.res)
+    print("ended", g.phase, "night", g.night, "stones", g.landmarks.count, "kills", g.kills, "res", g.res)
     if g.phase == .won || g.phase == .lost {
         check(app.tapLabel("Back to the logbook"), "back"); app.build()
         shots.snap(app, "logbook-after"); _ = app.tapLabel("Keeper"); app.build(); shots.snap(app, "keeper"); _ = app.tapLabel("Close"); app.build()
@@ -260,7 +260,7 @@ func fuzz(_ rounds: Int) {
         else if roll < 0.84 { _ = app.tapLabel(["Hint", "Hint", "Engrave", "Begin anyway", "Continue", "Menu", "Leave island",
             "Tap again to leave", "Pause", "Resume", "Rally", "Try again", "Vibration", "Start day", "2x speed", "The Strand",
             "Back", "Sail to"][rng.int(18)]); _ = app.tapLabel("Close") || app.tapLabel("Back to the logbook") || app.tapLabel("Back to the island") || app.tapLabel("Undo") || app.tapLabel("Delete") }
-        else if roll < 0.87, let g = app.game, g.phase == .day, let st = g.stones.last {
+        else if roll < 0.87, let g = app.game, g.phase == .day, let st = g.landmarks.last {
             // drag an existing stone somewhere
             let sx = Double(MAP_X0 + st.c * TILE) + 12, sy = MAP_Y + Double(st.r * TILE) + 12
             app.touchDown(sx, sy); app.touchMove(sx + 20, sy + 20); fr.build(app)
@@ -348,8 +348,8 @@ final class Tour {
         for ch in w { guard let j = free.first(where: { g.rack[$0] == ch }) else { return }; free.removeAll { $0 == j }; tapRack(j) }
     }
     func state() -> String {
-        let s = g.stones.map { "\($0.word)@\($0.c),\($0.r):\($0.hp)" + ($0.tells.isEmpty ? "" : "+" + $0.tells.joined(separator: "+")) }.joined(separator: " ")
-        return "night \(g.night) \(g.phase) rack \(String(g.rack)) ink \(g.res["tar"]!) timber \(g.res["salt"]!) shells \(g.res["glass"]!) curios \(g.relics.map { $0.rawValue }) | \(s)"
+        let s = g.landmarks.map { "\($0.word)@\($0.c),\($0.r):\($0.hp)" + ($0.tells.isEmpty ? "" : "+" + $0.tells.joined(separator: "+")) }.joined(separator: " ")
+        return "night \(g.night) \(g.phase) rack \(String(g.rack)) ink \(g.res["tar"]!) timber \(g.res["salt"]!) shells \(g.res["glass"]!) curios \(g.curios.map { $0.rawValue }) | \(s)"
     }
     /// The sentences on screen (for the log when something is refused): every text of more than 14 characters.
     func says() -> String { return app.cmds.filter { $0.k == .text && $0.s.count > 14 }.map { $0.s }.joined(separator: " / ") }
@@ -363,13 +363,13 @@ final class Tour {
     // ---- deciding what to press (reads only) ----
     func outcome(_ snap: [String: Any], _ change: (Game) -> Bool) -> Int? {
         guard let t = Game.restore(lex: lex, from: snap), change(t) else { return nil }
-        if t.stones.isEmpty { return -2 }
+        if t.landmarks.isEmpty { return -2 }
         t.beginNight()
         var beats = 0
         while t.phase == .night && beats < 5000 { _ = t.nightTick(); beats += 1 }
-        if t.phase == .night { endless += 1; if endless == 1 { log("  note: a tried night was still running after 5000 beats: " + t.stones.map { "\($0.word)@\($0.c),\($0.r) atk \($0.atk)" }.joined(separator: " ") + ", erasures left \(t.gaps.count), to come \(t.gapsToCome)") }; return nil }
+        if t.phase == .night { endless += 1; if endless == 1 { log("  note: a tried night was still running after 5000 beats: " + t.landmarks.map { "\($0.word)@\($0.c),\($0.r) atk \($0.atk)" }.joined(separator: " ") + ", erasures left \(t.erasures.count), to come \(t.erasuresToCome)") }; return nil }
         if t.phase == .lost { return -1 }
-        return 1000 + t.stones.reduce(0) { $0 + $1.hp } + (t.night <= 3 ? 3 : 1) * t.report.gained.values.reduce(0, +)
+        return 1000 + t.landmarks.reduce(0) { $0 + $1.hp } + (t.night <= 3 ? 3 : 1) * t.report.gained.values.reduce(0, +)
     }
     func tiles() -> [Cell] {
         var seen = Set<Cell>(); var out: [Cell] = []
@@ -377,7 +377,7 @@ final class Tour {
             let q = Cell(p.c + dc, p.r + dr)
             if g.isOpen(q.c, q.r) && !seen.contains(q) && !covered.contains(q) { seen.insert(q); out.append(q) }
         } } } }
-        for s in g.stones { for (a, b) in fourWays { let q = Cell(s.c + a, s.r + b); if g.isOpen(q.c, q.r) && !seen.contains(q) && !covered.contains(q) { seen.insert(q); out.append(q) } } }
+        for s in g.landmarks { for (a, b) in fourWays { let q = Cell(s.c + a, s.r + b); if g.isOpen(q.c, q.r) && !seen.contains(q) && !covered.contains(q) { seen.insert(q); out.append(q) } } }
         out = out.filter { reaches($0) }
         var pick = out
         if out.count > 9 { pick = []; for i in 0..<9 { pick.append(out[i * out.count / 9]) } }
@@ -389,16 +389,16 @@ final class Tour {
     func harvester(_ w: String) -> Bool { return lex.kind(w) == "N" || powerOf(w) == .tool }
     func bestMove() -> (String, Cell, Bool)? {
         var cands: [String] = []
-        for w in lex.stoneWords where g.canSpell(w) { cands.append(w) }
+        for w in lex.landmarkWords where g.canSpell(w) { cands.append(w) }
         cands.sort { g.power($0) != g.power($1) ? g.power($0) > g.power($1) : $0 < $1 }
         var words = Array(cands.prefix(2))
         if let p = cands.first(where: { powerOf($0) != nil && !words.contains($0) }) { words.append(p) }
         if let h = cands.first(where: { harvester($0) }), !words.contains(h) { words.append(h) }
         var moves: [(String, Bool)] = words.map { ($0, false) }
-        for f in Set(g.freeStones).sorted() { moves.append((f, true)) }
+        for f in Set(g.freeLandmarks).sorted() { moves.append((f, true)) }
         if moves.isEmpty { return nil }
         let snap = g.snapshot()
-        var best = g.stones.isEmpty ? -2 : (outcome(snap) { _ in true } ?? -2)
+        var best = g.landmarks.isEmpty ? -2 : (outcome(snap) { _ in true } ?? -2)
         var move: (String, Cell, Bool)? = nil
         let ts = tiles()
         for (w, free) in moves { for t in ts {
@@ -410,10 +410,10 @@ final class Tour {
     /// On the first three days: a harvester where it reaches a resource nobody gathers yet.
     func harvesterMove() -> (String, Cell)? {
         var reached = Set<String>()
-        for st in g.stones where st.yields > 0 { for (k, v) in g.gather(c: st.c, r: st.r, reach: st.reach, cap: 99) where v > 0 { reached.insert(k) } }
+        for st in g.landmarks where st.yields > 0 { for (k, v) in g.gather(c: st.c, r: st.r, reach: st.reach, cap: 99) where v > 0 { reached.insert(k) } }
         if reached.count >= 3 { return nil }
         var hv: String? = nil
-        for w in lex.stoneWords where g.canSpell(w) && harvester(w) { if hv == nil || w.count < hv!.count { hv = w } }
+        for w in lex.landmarkWords where g.canSpell(w) && harvester(w) { if hv == nil || w.count < hv!.count { hv = w } }
         guard let w = hv else { return nil }
         var bestT: Cell? = nil, bestN = 0
         for r in 0..<ROWS { for c in 0..<COLS where g.isOpen(c, r) && !covered.contains(Cell(c, r)) {
@@ -427,7 +427,7 @@ final class Tour {
     /// (it adds attack, health or range), one whose meaning is a power the landmark can take (a gift), and one that
     /// means what the landmark already means (kin). Once, a power that rides on hits is offered to a landmark with no attack.
     func bestModifier() -> (String, Landmark, String)? {
-        let roomy = g.stones.filter { $0.tells.count < $0.slots }
+        let roomy = g.landmarks.filter { $0.tells.count < $0.slots }
         guard let target = roomy.max(by: { $0.atk != $1.atk ? $0.atk < $1.atk : ($0.c, $0.r) > ($1.c, $1.r) }) else { return nil }
         let can = modifiers.filter { g.canSpell($0) }
         func strongest(_ ws: [String]) -> String? { return ws.max(by: { g.power($0) != g.power($1) ? g.power($0) < g.power($1) : $0 > $1 }) }
@@ -445,10 +445,10 @@ final class Tour {
 
     // ---- pressing ----
     func place(_ w: String, _ t: Cell, free: Bool) -> Bool {
-        let before = g.stones.count
+        let before = g.landmarks.count
         if free { press(w.uppercased(), exact: true); visit("free-landmark-armed") } else { press("Clear"); spell(w) }
         tapTile(t.c, t.r); tapTile(t.c, t.r)
-        let ok = g.stones.count == before + 1
+        let ok = g.landmarks.count == before + 1
         log("  place \(w)\(free ? " (free)" : "") at \(t.c),\(t.r): \(ok ? "set" : "refused; the screen says: " + says())")
         if !ok { covered.insert(t); press("Clear") }
         return ok
@@ -493,39 +493,39 @@ final class Tour {
             let tx = Double(MAP_X0 + t.c * TILE) + 12, ty = MAP_Y + Double(t.r * TILE) + 12 + 34
             app.touchDown(sx, sy); app.touchMove(sx - 10, sy - 20); b(); app.touchMove(tx, ty); b(); visit(name + "-dragging"); app.touchUp(tx, ty); visit(name)
         }
-        let stones = g.stones.count, rack = String(g.rack), told = g.stones.map { $0.tells.count }
+        let landmarks = g.landmarks.count, rack = String(g.rack), told = g.landmarks.map { $0.tells.count }
         if let w = lex.spellable(g.rack).best {
             press("Clear"); spell(w)
             if let t = far({ self.g.isOpen($0, $1) }) { dragWord(to: t, "refused-landmark-off-open-ground") }
             var shut: Cell? = nil
-            for r in 0..<ROWS { for c in 0..<COLS where shut == nil && !g.isOpen(c, r) && g.stone(c, r) == nil && reaches(Cell(c, r)) { press("Clear"); spell(w); if tapTile(c, r) { shut = Cell(c, r) } } }
+            for r in 0..<ROWS { for c in 0..<COLS where shut == nil && !g.isOpen(c, r) && g.landmark(c, r) == nil && reaches(Cell(c, r)) { press("Clear"); spell(w); if tapTile(c, r) { shut = Cell(c, r) } } }
             if shut != nil { visit("refused-landmark-tapped-off-open-ground") }
-            if let s = g.stones.first { spell(w); tapTile(s.c, s.r); visit("landmark-tapped-with-a-word-in-hand") }
+            if let s = g.landmarks.first { spell(w); tapTile(s.c, s.r); visit("landmark-tapped-with-a-word-in-hand") }
             press("Clear")
         }
         if let m = modifiers.first(where: { g.canSpell($0) }) {
             press("Clear"); spell(m)
-            if let t = far({ self.g.stone($0, $1) != nil }) { dragWord(to: t, "refused-modifier-off-a-landmark") }
+            if let t = far({ self.g.landmark($0, $1) != nil }) { dragWord(to: t, "refused-modifier-off-a-landmark") }
             if let t = tiles().first { press("Clear"); spell(m); tapTile(t.c, t.r); visit("refused-modifier-tapped-off-a-landmark") }
             press("Clear")
         }
         if g.rack.count >= 2, !lex.isWord(String(g.rack.prefix(2))), let t = tiles().first {
             press("Clear"); tapRack(0); tapRack(1); dragWord(to: t, "refused-not-a-word"); press("Clear")
         }
-        check(g.stones.count == stones && String(g.rack) == rack && g.stones.map { $0.tells.count } == told, "a refused move changed the island")
+        check(g.landmarks.count == landmarks && String(g.rack) == rack && g.landmarks.map { $0.tells.count } == told, "a refused move changed the island")
         log("  refusals tried: nothing changed")
     }
     func spend() {
         // shells: the curio draft
-        if g.relicOffer.isEmpty ? g.res["glass"]! >= g.draftCost && g.relics.count < Game.maxRelics : true {
-            let had = g.relics.count
-            if press(g.relicOffer.isEmpty ? "Curio" : "Choose") && !g.relicOffer.isEmpty {
+        if g.curioOffer.isEmpty ? g.res["glass"]! >= g.draftCost && g.curios.count < Game.maxCurios : true {
+            let had = g.curios.count
+            if press(g.curioOffer.isEmpty ? "Curio" : "Choose") && !g.curioOffer.isEmpty {
                 visit("draft-open")
-                log("  curio draft: " + g.relicOffer.map { $0.rawValue }.joined(separator: ", "))
-                if g.rerollCost == 0 && press("Three others") { log("  three others: " + g.relicOffer.map { $0.rawValue }.joined(separator: ", ")); visit("draft-rerolled") }
+                log("  curio draft: " + g.curioOffer.map { $0.rawValue }.joined(separator: ", "))
+                if g.rerollCost == 0 && press("Three others") { log("  three others: " + g.curioOffer.map { $0.rawValue }.joined(separator: ", ")); visit("draft-rerolled") }
                 if !seen.contains("draft-decide-later") { press("Decide later"); visit("draft-decide-later"); press("Choose") }
                 press("Keep this"); visit("draft-kept")
-                log("  curios held \(had) -> \(g.relics.count): " + g.relics.map { $0.rawValue }.joined(separator: ", "))
+                log("  curios held \(had) -> \(g.curios.count): " + g.curios.map { $0.rawValue }.joined(separator: ", "))
             }
         }
         // timber: whichever of the two is cheaper, the rack first
@@ -550,7 +550,7 @@ final class Tour {
     /// Things a player does on the first day that change nothing: looking at tiles, the menu and its switches.
     func lookAround() {
         var shown = Set<Character>()
-        for r in 0..<ROWS { for c in 0..<COLS { let ch = g.at(c, r); if !shown.contains(ch) && g.stone(c, r) == nil && reaches(Cell(c, r)) && tapTile(c, r) { shown.insert(ch); visit("inspect-tile-\(shown.count)") } } }
+        for r in 0..<ROWS { for c in 0..<COLS { let ch = g.at(c, r); if !shown.contains(ch) && g.landmark(c, r) == nil && reaches(Cell(c, r)) && tapTile(c, r) { shown.insert(ch); visit("inspect-tile-\(shown.count)") } } }
         log("  inspected one tile of each of \(shown.count) kinds of ground")
         press("Menu"); visit("menu")
         press("Vibration"); press("Sound"); visit("menu-switches-off"); press("Vibration"); press("Sound")
@@ -564,10 +564,10 @@ final class Tour {
         if n == 2 { let before = String(g.rack); tapRack(0); tapRack(1); let offered = press("Shuffle"); visit(offered ? "shuffled-holding" : "shuffle-and-hint-give-way-to-a-word"); press("Delete"); visit("letter-deleted"); press("Clear"); log("  shuffle with two letters held: \(offered ? "\(before) -> \(String(g.rack))" : "not offered while a word is being spelled")") }
         if n == 3 { relaunch("start of day 3"); snap("relaunched-logbook"); check(press("Continue"), "continue the run"); visit("resumed"); log("  resumed: " + state()) }
         spend()
-        if n == 2 && !g.stones.isEmpty { mistakes() }
+        if n == 2 && !g.landmarks.isEmpty { mistakes() }
         if n % 2 == 0 {
             // on even days modifiers come first: two for the strongest landmark with room, by taps and by drag in turn
-            if !seen.contains("modifier-no-room"), let full = g.stones.first(where: { $0.tells.count >= $0.slots }), let m = modifiers.first(where: { g.canSpell($0) }) {
+            if !seen.contains("modifier-no-room"), let full = g.landmarks.first(where: { $0.tells.count >= $0.slots }), let m = modifiers.first(where: { g.canSpell($0) }) {
                 press("Clear"); spell(m); tapTile(full.c, full.r); tapTile(full.c, full.r); visit("modifier-no-room")
                 log("  tell \(m) to \(full.word), which is full: \(full.tells.count) modifiers still"); press("Clear")
             }
@@ -581,11 +581,11 @@ final class Tour {
                 placed += 1
                 if !seen.contains("undone"), g.undoWord != nil {
                     // take the landmark back and set it again
-                    let c = g.stones.count
-                    check(press("Undo"), "undo"); visit("undone"); log("  undo: landmarks \(c) -> \(g.stones.count), rack \(String(g.rack))")
+                    let c = g.landmarks.count
+                    check(press("Undo"), "undo"); visit("undone"); log("  undo: landmarks \(c) -> \(g.landmarks.count), rack \(String(g.rack))")
                     if !place(w, t, free: free) { break }
                 }
-                if !seen.contains("landmark-card"), n >= 2, let s = g.stones.first {
+                if !seen.contains("landmark-card"), n >= 2, let s = g.landmarks.first {
                     // look at a landmark and change whom it strikes first, all the way round
                     press("Clear"); tapTile(s.c, s.r); visit("landmark-card")
                     for k in 1...3 { if press("Aim") { visit("aim-\(k)") } }
@@ -619,7 +619,7 @@ final class Tour {
             app.update(1.0 / 30); b(); frames += 1
             if look && frames == 20 {
                 press("Pause"); app.update(0.2); visit("night-paused"); press("Resume")
-                if let s = g.stones.first { tapTile(s.c, s.r); visit("night-landmark-picked"); tapAt(Double(MAP_X0 + s.c * TILE) + 30, MAP_Y + Double(s.r * TILE) + 12); tapTile(COLS - 1, ROWS - 1) }
+                if let s = g.landmarks.first { tapTile(s.c, s.r); visit("night-landmark-picked"); tapAt(Double(MAP_X0 + s.c * TILE) + 30, MAP_Y + Double(s.r * TILE) + 12); tapTile(COLS - 1, ROWS - 1) }
                 press("Menu"); visit("night-menu"); press("Back to the island")
                 press("1x"); app.update(0.2); b(); press("2x"); app.update(0.2); b(); press("4x")
             }
@@ -683,10 +683,10 @@ final class Tour {
             press("Whole chart"); press("Back")
         }
         // a second island, from an offer card, with the charted word as a free landmark
-        guard let offer = lex.stoneWords.first(where: { app.tapLabel("island " + $0, exact: true) }) else { check(false, "an offer card"); return }
+        guard let offer = lex.landmarkWords.first(where: { app.tapLabel("island " + $0, exact: true) }) else { check(false, "an offer card"); return }
         b(); check(app.game != nil, "second island started")
-        log("second island \(offer): " + state() + " free \(g.freeStones)")
-        if let (w, t, free) = bestMove(), free { _ = place(w, t, free: true) } else if let f = g.freeStones.first, let t = tiles().first { _ = place(f, t, free: true) }
+        log("second island \(offer): " + state() + " free \(g.freeLandmarks)")
+        if let (w, t, free) = bestMove(), free { _ = place(w, t, free: true) } else if let f = g.freeLandmarks.first, let t = tiles().first { _ = place(f, t, free: true) }
         snap("second-island-free-landmark")
         // hold it with that one landmark until it is lost, then try again
         var nights = 0
@@ -695,11 +695,11 @@ final class Tour {
         if g.phase == .lost {
             snap("second-island-lost"); check(press("Try again"), "try again"); snap("second-island-again")
             // this time carry the free landmark out to the island by dragging its button
-            if let f = g.freeStones.first, let t = tiles().first, let c = app.cmds.first(where: { $0.k == .text && $0.s == f.uppercased() }) {
+            if let f = g.freeLandmarks.first, let t = tiles().first, let c = app.cmds.first(where: { $0.k == .text && $0.s == f.uppercased() }) {
                 let sx = c.x + c.w / 2, sy = c.y + c.h / 2, tx = Double(MAP_X0 + t.c * TILE) + 12, ty = MAP_Y + Double(t.r * TILE) + 12 + 34
                 app.touchDown(sx, sy); app.touchMove(sx, sy - 20); b(); app.touchMove((sx + tx) / 2, (sy + ty) / 2); b(); app.touchMove(tx, ty); snap("second-island-dragging-free-landmark")
                 app.touchUp(tx, ty); b()
-                log("  free landmark \(f) dragged to \(t.c),\(t.r): \(g.stones.count == 1 ? "set" : "refused")")
+                log("  free landmark \(f) dragged to \(t.c),\(t.r): \(g.landmarks.count == 1 ? "set" : "refused")")
             }
         }
         press("Menu"); press("Leave island"); check(press("Tap again to leave"), "leave second island")
@@ -714,7 +714,7 @@ func tour(_ a: [String]) {
         var words = Array(a.dropFirst())
         if let first = words.first.flatMap({ Int($0) }) {
             let count = words.count > 1 ? Int(words[1]) ?? 10 : 10
-            words = Array(lex.stoneWords.filter { wordTier($0) == 1 && $0.count >= 3 }.dropFirst(first).prefix(count))
+            words = Array(lex.landmarkWords.filter { wordTier($0) == 1 && $0.count >= 3 }.dropFirst(first).prefix(count))
         }
         for w in words {
             let t = Tour(lex: lex, store: MemStore(), shots: nil, quiet: true)

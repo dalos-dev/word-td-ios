@@ -167,7 +167,7 @@ private struct Draft {
     func shore() -> [Cell] { return cells().filter { coastal($0.c, $0.r) } }
 
     mutating func barrier(_ vertical: Bool, _ pos: Int) {
-        let ngap = 1 + (tier + 1) / 3
+        let nerasure = 1 + (tier + 1) / 3
         let n = vertical ? ROWS : COLS
         var line: [Cell] = []
         var p = pos
@@ -184,9 +184,9 @@ private struct Draft {
         if river { usedRiver = true }
         // split the barrier into stretches, one gate in each
         var chunks: [[Int]] = []
-        let q = idx.count / ngap, rem = idx.count % ngap
+        let q = idx.count / nerasure, rem = idx.count % nerasure
         var start = 0
-        for i in 0..<ngap {
+        for i in 0..<nerasure {
             let len = q + (i < rem ? 1 : 0)
             chunks.append(Array(idx[start..<(start + len)]))
             start += len

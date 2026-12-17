@@ -176,3 +176,10 @@ Read this before starting any package. Add to it when you learn something anothe
 - The bound of 1,200 beats is the check's threshold, an observation margin, not a proved maximum.
 - Identity check: only the `analyze` line changed (4 of its 100 bot games reach the frozen state: circa, tendon, behest, wreath); re-recorded. `build/core_test tour /tmp/x salt`, which used to hang in endless night 13, now ends.
 - `equiv_engine` now sets a game aside at the beat where the old engine freezes (counted as `setAside`), since the engines are meant to differ from there.
+
+## Renames and reflow of 2026-12-17
+- `tools/rename_identifiers.py stone=landmark gap=erasure relic=curio strand=archipelago signature=power` (keeping `whetstone`, `lodestone`, `spawnGap`) renamed identifiers in code and inside string interpolation only; string literals and comments were not touched, so save keys and printed text are as before. Files followed: LandmarkArt, LandmarkFont, Archipelago, Powers, equiv_archipelago. Proof: identity check IDENTICAL 26 of 26 on the renamed tree before the label bump; equiv_words 1,176,922 cases, equiv_strand, equiv_pictures (331 pictures), equiv_engine (300 games): 0 different.
+- `tools/metrics.sh`: legacy-identifiers 52 -> 9 (occurrences 749 -> 31); what remains is built on the save-format words salt, tar, glass.
+- Reflow of Linux/tests.swift and analyze.swift: lines-over-160-chars-Linux 173 -> 163; longest-function-lines-Linux 251 -> 308 (the same code on more lines: that metric counts lines, so it is worse as counted).
+- Comments still use old words in places (legacy-comment-lines 160): the rename tool leaves comments alone on purpose.
+- Both parked branches were deleted after their work was redone on the current tree.

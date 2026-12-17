@@ -10,11 +10,11 @@ func analyze() {
     var tries = 0
     while tries < 40000 && byTier[1...].contains(where: { $0.count < 20 }) {
         tries += 1
-        let w = lex.stoneWords[rng.int(lex.stoneWords.count)], t = wordTier(w)
+        let w = lex.landmarkWords[rng.int(lex.landmarkWords.count)], t = wordTier(w)
         if byTier[t].count < 20 { byTier[t].append(w) }
     }
     // 1. what a game consists of
-    var games = 0, stonesPlaced = 0, wordLen = 0, nightsPlayed = 0, beats = 0, linesFormed = 0, gamesWithLine = 0, harvesterGames = 0
+    var games = 0, landmarksPlaced = 0, wordLen = 0, nightsPlayed = 0, beats = 0, linesFormed = 0, gamesWithLine = 0, harvesterGames = 0
     var gathered = 0, endRes = 0
     var kindCount: [Character: Int] = [:], kindDealt: [Character: Int] = [:], kindPower: [Character: Int] = [:], kindLost: [Character: Int] = [:]
     for t in 1...5 { for w in byTier[t] {
@@ -22,19 +22,19 @@ func analyze() {
         games += 1
         var hadLine = false, hadHarv = false
         while gm.phase == .day {
-            let before = gm.stones.count
+            let before = gm.landmarks.count
             botDay(gm)
-            for s in gm.stones.suffix(gm.stones.count - before) { stonesPlaced += 1
+            for s in gm.landmarks.suffix(gm.landmarks.count - before) { landmarksPlaced += 1
                 wordLen += s.word.count
                 kindCount[s.kind, default: 0] += 1
                 kindPower[s.kind, default: 0] += s.base
                 if s.kind == "N" { hadHarv = true } }
             if !gm.bearings.isEmpty { hadLine = true; linesFormed += gm.bearings.count }
-            let snapshot = gm.stones
+            let snapshot = gm.landmarks
             gm.beginNight(); nightsPlayed += 1
             while gm.phase == .night { _ = gm.nightTick(); beats += 1 }
             for s in snapshot { kindDealt[s.kind, default: 0] += s.dealt; s.dealt = 0 }
-            for s in snapshot where !gm.stones.contains(where: { $0 === s }) { kindLost[s.kind, default: 0] += 1 }
+            for s in snapshot where !gm.landmarks.contains(where: { $0 === s }) { kindLost[s.kind, default: 0] += 1 }
             gathered += gm.report.gained.values.reduce(0, +)
             if gm.phase == .dawn { gm.nextDay() }
         }
@@ -43,8 +43,8 @@ func analyze() {
         if hadHarv { harvesterGames += 1 }
     } }
     print("GAMES (tiers I-V, 20 each):", games)
-    print(String(format: "  stones placed per game %.1f, per day %.2f, average word length %.2f", Double(stonesPlaced) / Double(games),
-        Double(stonesPlaced) / Double(nightsPlayed), Double(wordLen) / Double(stonesPlaced)))
+    print(String(format: "  stones placed per game %.1f, per day %.2f, average word length %.2f", Double(landmarksPlaced) / Double(games),
+        Double(landmarksPlaced) / Double(nightsPlayed), Double(wordLen) / Double(landmarksPlaced)))
     print(String(format: "  beats per night %.0f = %.0f s at 1x, %.0f s at 4x; a five-night island %.1f min of watching at 1x",
         Double(beats) / Double(nightsPlayed), Double(beats) / Double(nightsPlayed) * 0.34, Double(beats) / Double(nightsPlayed) * 0.34 / 4,
         Double(beats) / Double(nightsPlayed) * 0.34 * 5 / 60))
@@ -55,7 +55,7 @@ func analyze() {
     for k in "BHWNSKTRDX" {
         let n = kindCount[k] ?? 0
         if n == 0 { continue }
-        print(String(format: "  %@ %@  %4.1f%% of stones, power %4.1f, dealt per stone %5.1f, lost %2.0f%%", String(k), (need(kinds[k], "no landmark kind \(k)").name as NSString).padding(toLength: 9, withPad: " ", startingAt: 0), 100 * Double(n) / Double(stonesPlaced), Double(kindPower[k] ?? 0) / Double(n), Double(kindDealt[k] ?? 0) / Double(n), 100 * Double(kindLost[k] ?? 0) / Double(n)))
+        print(String(format: "  %@ %@  %4.1f%% of stones, power %4.1f, dealt per stone %5.1f, lost %2.0f%%", String(k), (need(kinds[k], "no landmark kind \(k)").name as NSString).padding(toLength: 9, withPad: " ", startingAt: 0), 100 * Double(n) / Double(landmarksPlaced), Double(kindPower[k] ?? 0) / Double(n), Double(kindDealt[k] ?? 0) / Double(n), 100 * Double(kindLost[k] ?? 0) / Double(n)))
     }
     // 2. one long word against two short ones, from the same seven letters
     var longBetter = 0, samples = 0, sumLong = 0.0, sumTwo = 0.0
@@ -65,7 +65,7 @@ func analyze() {
         guard let best = lex.spellable(rack).best, best.count >= 6 else { continue }
         // best pair of shorter words: greedy strongest word of 4 or fewer letters, then the strongest from what is left
         func bestShort(_ r: [Character]) -> String? { var b: String? = nil
-            for w in lex.stoneWords where w.count <= 4 && lex.kind(w) != "N" { var pool = r
+            for w in lex.landmarkWords where w.count <= 4 && lex.kind(w) != "N" { var pool = r
             var ok = true
             for ch in w { if let i = pool.firstIndex(of: ch) { pool.remove(at: i) } else { ok = false
             break } }
@@ -81,9 +81,9 @@ func analyze() {
         samples, sumLong / Double(samples), sumTwo / Double(samples), 100 * longBetter / max(1, samples)))
     // 3. what a line is worth
     var lineP = 0, lineN = 0
-    for w in lex.stoneWords where w.count == 3 { lineP += wordPower(w); lineN += 1 }
+    for w in lex.landmarkWords where w.count == 3 { lineP += wordPower(w); lineN += 1 }
     print(String(format: "LINES: a three-letter line word gives each stone +%.1f power on average; the average stone placed has power %.1f",
-        Double(lineP) / Double(lineN), Double(kindPower.values.reduce(0, +)) / Double(stonesPlaced)))
+        Double(lineP) / Double(lineN), Double(kindPower.values.reduce(0, +)) / Double(landmarksPlaced)))
     // 4. modifiers
     var modWords = 0, allWords = 0, modGain = 0.0, modN = 0
     for (w, e) in lex.entries { allWords += 1
@@ -92,7 +92,7 @@ func analyze() {
         modN += 1 } } }
     print(String(format: "MODIFIERS: %d of %d words (%.0f%%) are modifiers; a verb of 6 letters or fewer adds %.1f attack on average, against %.1f attack for an average stone",
         modWords, allWords, 100 * Double(modWords) / Double(allWords), modGain / Double(modN), 1 + (Double(kindPower.values.reduce(0,
-        +)) / Double(stonesPlaced)) * 0.5 * 0.8))
+        +)) / Double(landmarksPlaced)) * 0.5 * 0.8))
     // 5. how much of an island one stone covers
     var cover = 0.0, coverN = 0
     for t in [2, 4, 6] { for w in byTier[t].prefix(10) {
@@ -134,7 +134,7 @@ func analyze() {
     func playTwo(_ w: String, _ two: Bool) -> Bool {
         let gm = Game(lex: lex, word: w)
         func shortBest(_ r: [Character]) -> String? { var b: String? = nil
-            for cand in lex.stoneWords where cand.count <= 4 && lex.kind(cand) != "N" { var pool = r
+            for cand in lex.landmarkWords where cand.count <= 4 && lex.kind(cand) != "N" { var pool = r
             var ok = true
             for ch in cand { if let i = pool.firstIndex(of: ch) { pool.remove(at: i) } else { ok = false
             break } }
@@ -147,7 +147,7 @@ func analyze() {
                 guard let word = two ? shortBest(gm.rack) : gm.lex.spellable(gm.rack).best else { break }
                 // beside an existing stone if there is one (so lines and healing can happen), else on the first route
                 var done = false
-                for st in gm.stones.reversed() { for (a, b) in fourWays where gm.isOpen(st.c + a, st.r + b) { if gm.place(word, st.c + a,
+                for st in gm.landmarks.reversed() { for (a, b) in fourWays where gm.isOpen(st.c + a, st.r + b) { if gm.place(word, st.c + a,
                     st.r + b) == nil { done = true
                     break } }
                     if done { break } }

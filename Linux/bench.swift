@@ -80,7 +80,7 @@ private func benchPlayApp(_ lex: Lexicon, _ word: String, nights: Int, placeToda
 /// The strongest stone word of at most four letters the rack can spell (the bot of `trace` uses five).
 private func benchShortWord(_ lex: Lexicon, _ g: Game) -> String? {
     var best: String? = nil
-    for w in lex.stoneWords where w.utf8.count <= 4 && g.canSpell(w) { if best == nil || g.power(w) > g.power(best!) { best = w } }
+    for w in lex.landmarkWords where w.utf8.count <= 4 && g.canSpell(w) { if best == nil || g.power(w) > g.power(best!) { best = w } }
     return best
 }
 private func benchSpell(_ app: App, _ g: Game, _ w: String) {
@@ -90,7 +90,7 @@ private func benchSpell(_ app: App, _ g: Game, _ w: String) {
 /// Where the scripted games of harness.swift would set a stone of this kind.
 private func benchSpot(_ g: Game, _ kind: Character) -> Cell? {
     var routeTiles = Set<Cell>()
-    if g.stones.isEmpty { for p in g.island.paths { for c in p { routeTiles.insert(c) } } }
+    if g.landmarks.isEmpty { for p in g.island.paths { for c in p { routeTiles.insert(c) } } }
     else { for l in g.island.lanes { for c in g.predictedRoute(l) { routeTiles.insert(c) } } }
     let reach = max(1.0, kinds[kind]!.reach)
     var best: Cell? = nil; var bs = -1e9
@@ -99,7 +99,7 @@ private func benchSpot(_ g: Game, _ kind: Character) -> Cell? {
         if kind == "N" { for (a, b) in fourWays where "osg".contains(g.at(c + a, r + b)) { sc += 10 } }
         else {
             for t in routeTiles where Game.inRange(reach, c, r, t.c, t.r) { sc += 1 }
-            for (a, b) in fourWays where g.stone(c + a, r + b) != nil { sc += 0.5 }
+            for (a, b) in fourWays where g.landmark(c + a, r + b) != nil { sc += 0.5 }
             if routeTiles.contains(Cell(c, r)) { sc -= 0.4 }
         }
         if sc > bs { bs = sc; best = Cell(c, r) }
@@ -117,10 +117,10 @@ private func benchTraceGame(_ lex: Lexicon, _ word: String, bot: @escaping (() -
     while gm.phase == .day {
         for _ in 0..<2 {
             var best: String? = nil
-            bot { for w in lex.stoneWords where w.count <= 5 && gm.canSpell(w) { if best == nil || gm.power(w) > gm.power(best!) { best = w } } }
+            bot { for w in lex.landmarkWords where w.count <= 5 && gm.canSpell(w) { if best == nil || gm.power(w) > gm.power(best!) { best = w } } }
             guard let w = best else { break }
             var spot: Cell? = nil
-            for s in gm.stones { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
+            for s in gm.landmarks { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
             if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]; for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
             if let t = spot { engine { _ = gm.place(w, t.c, t.r) } }
         }
@@ -240,7 +240,7 @@ let benchCases: [BenchCase] = [
         check(app.tapLabel("Begin night"), "bench: begin night"); app.build()
         var frames = 0
                 while g.phase == .night && frames < 2000 { app.update(1.0 / 30); app.build(); frames += 1; if frames >= 150 { break } }
-        check(g.phase == .night && !g.gaps.isEmpty, "bench: mid-wave")
+        check(g.phase == .night && !g.erasures.isEmpty, "bench: mid-wave")
         return { t in t.region { app.build() }; return app.cmds.count }
     },
     BenchCase(name: "night_update_frame", reps: 1) {
@@ -278,16 +278,16 @@ let benchCases: [BenchCase] = [
     BenchCase(name: "words_spellable", reps: 50) {
         // App.refreshDay runs this whenever the rack changes ("N words possible"). Units: words scanned.
         let lex = loadLex(); let racks = benchRacks(lex)
-        return { t in t.region { for r in racks { benchSink &+= lex.spellable(r).count } }; return racks.count * lex.stoneWords.count }
+        return { t in t.region { for r in racks { benchSink &+= lex.spellable(r).count } }; return racks.count * lex.landmarkWords.count }
     },
     BenchCase(name: "words_rack_quality", reps: 50) {
         // Game.draw, refill and swapRack call this for every candidate rack (up to 400, 120 and 200 times).
         let lex = loadLex(); let racks = benchRacks(lex)
-        return { t in t.region { for r in racks { benchSink &+= lex.rackQuality(r).words } }; return racks.count * lex.stoneWords.count }
+        return { t in t.region { for r in racks { benchSink &+= lex.rackQuality(r).words } }; return racks.count * lex.landmarkWords.count }
     },
     BenchCase(name: "words_hint", reps: 50) {
         let lex = loadLex(); let racks = benchRacks(lex); let prefer = Set(shoreWords)
-        return { t in t.region { for r in racks { benchSink &+= lex.hint(r, prefer: prefer)?.count ?? 0 } }; return racks.count * lex.stoneWords.count }
+        return { t in t.region { for r in racks { benchSink &+= lex.hint(r, prefer: prefer)?.count ?? 0 } }; return racks.count * lex.landmarkWords.count }
     },
     BenchCase(name: "words_swap_rack", reps: 1) {
         // the Swap button: Game.swapRack draws up to 200 racks and scans the lexicon for each
@@ -313,20 +313,20 @@ let benchCases: [BenchCase] = [
         let app = App(lex: lex, storage: MemStore())
         app.safeL = 38; app.safeR = 38
         app.build()
-        return { t in t.region { check(app.tapLabel("The Archipelago"), "bench: open strand"); app.build() }; return lex.stoneWords.count }
+        return { t in t.region { check(app.tapLabel("The Archipelago"), "bench: open strand"); app.build() }; return lex.landmarkWords.count }
     },
     BenchCase(name: "strand_init", reps: 1) {
         let lex = loadLex()
-        return { t in t.region { benchKeep(Strand(lex: lex)) }; return lex.stoneWords.count }
+        return { t in t.region { benchKeep(Archipelago(lex: lex)) }; return lex.landmarkWords.count }
     },
     BenchCase(name: "strand_render", reps: 5) {
-        let lex = loadLex(); let st = Strand(lex: lex)
-        return { t in t.region { benchKeep(st.render(kept: ["oak", "zephyr"])) }; return Strand.W * Strand.H }
+        let lex = loadLex(); let st = Archipelago(lex: lex)
+        return { t in t.region { benchKeep(st.render(kept: ["oak", "zephyr"])) }; return Archipelago.W * Archipelago.H }
     },
     BenchCase(name: "strand_view", reps: 5) {
         // one zoomed or panned view of the chart: every pan step and zoom step makes one
-        let lex = loadLex(); let st = Strand(lex: lex); let cv = st.render(kept: ["oak", "zephyr"])
-        return { t in t.region { benchKeep(st.view(from: cv, cx: 300, cy: 150, zoom: 8, w: Strand.W, h: Strand.H)) }; return Strand.W * Strand.H }
+        let lex = loadLex(); let st = Archipelago(lex: lex); let cv = st.render(kept: ["oak", "zephyr"])
+        return { t in t.region { benchKeep(st.view(from: cv, cx: 300, cy: 150, zoom: 8, w: Archipelago.W, h: Archipelago.H)) }; return Archipelago.W * Archipelago.H }
     },
     BenchCase(name: "strand_pan_frame", reps: 50) {
         // one finger-move while zoomed in on the chart, and the frame after it
@@ -338,20 +338,20 @@ let benchCases: [BenchCase] = [
         for _ in 0..<3 { check(app.tapLabel("+", exact: true), "bench: zoom"); app.build() }
         app.touchDown(300, 200); app.touchMove(280, 190); app.build()
         var k = 0
-        return { t in t.region { k += 1; app.touchMove(280 - Double(k % 2) * 6, 190); app.build() }; return Strand.W * Strand.H }
+        return { t in t.region { k += 1; app.touchMove(280 - Double(k % 2) * 6, 190); app.build() }; return Archipelago.W * Archipelago.H }
     },
     // ---- sprites ----
     BenchCase(name: "stone_first", reps: 1) {
         // the first stone picture of a process: stone_plain plus whatever is set up once
-        return { t in t.region { benchKeep(renderStone(kind: "W", powers: [], combos: [], bearing: false)) }; return STONE_W * STONE_H }
+        return { t in t.region { benchKeep(renderLandmark(kind: "W", powers: [], combos: [], bearing: false)) }; return LANDMARK_W * LANDMARK_H }
     },
     BenchCase(name: "stone_plain", reps: 200) {
-        return { t in t.region { benchKeep(renderStone(kind: "W", powers: [], combos: [], bearing: false)) }; return STONE_W * STONE_H }
+        return { t in t.region { benchKeep(renderLandmark(kind: "W", powers: [], combos: [], bearing: false)) }; return LANDMARK_W * LANDMARK_H }
     },
     BenchCase(name: "stone_full", reps: 200) {
-        let st: [Signature] = [.burn, .poison, .slow, .pierce, .far]
+        let st: [Power] = [.burn, .poison, .slow, .pierce, .far]
         let sy = Synergy.allCases.filter { st.contains($0.pair.0) && st.contains($0.pair.1) }
-        return { t in t.region { benchKeep(renderStone(kind: "W", powers: st, combos: sy, bearing: true, kin: true, letter: "q")) }; return STONE_W * STONE_H }
+        return { t in t.region { benchKeep(renderLandmark(kind: "W", powers: st, combos: sy, bearing: true, kin: true, letter: "q")) }; return LANDMARK_W * LANDMARK_H }
     },
     BenchCase(name: "erasures_all", reps: 50) {
         var px = 0
@@ -391,7 +391,7 @@ let benchCases: [BenchCase] = [
         // so it bounds only designs that visit every word; an index over the lexicon is outside it.
         let lex = loadLex(); let racks = benchRacks(lex)
         func mask<S: Sequence>(_ s: S) -> UInt32 where S.Element == UInt8 { var m: UInt32 = 0; for u in s where u >= 97 && u <= 122 { m |= 1 << UInt32(u - 97) }; return m }
-        let masks = lex.stoneWords.map { mask($0.utf8) }
+        let masks = lex.landmarkWords.map { mask($0.utf8) }
         let rackMasks = racks.map { mask(String($0).utf8) }
         return { t in
             t.region { masks.withUnsafeBufferPointer { ms in for rm in rackMasks { var n = 0; let no = ~rm; for m in ms where m & no == 0 { n += 1 }; benchSink &+= n } } }
@@ -536,14 +536,14 @@ let benchCases: [BenchCase] = [
                                     }
                                 }
                             }
-                            else if roll < 0.60, let g = app.game, !g.stones.isEmpty {
+                            else if roll < 0.60, let g = app.game, !g.landmarks.isEmpty {
                                 // tap a landmark (its card), sometimes twice (aim), by day or by night
-                                let st = g.stones[rng.int(g.stones.count)]
+                                let st = g.landmarks[rng.int(g.landmarks.count)]
                                 for _ in 0..<(1 + rng.int(2)) { app.tap(Double(MAP_X0 + st.c * TILE) + 12, MAP_Y + Double(st.r * TILE) + 12); frame(app) }
                             }
-                            else if roll < 0.68, let g = app.game, g.phase == .day, !g.stones.isEmpty {
+                            else if roll < 0.68, let g = app.game, g.phase == .day, !g.landmarks.isEmpty {
                                 // drag a landmark, a frame at every move
-                                let st = g.stones[rng.int(g.stones.count)]
+                                let st = g.landmarks[rng.int(g.landmarks.count)]
                                 let sx = Double(MAP_X0 + st.c * TILE) + 12, sy = MAP_Y + Double(st.r * TILE) + 12
                                 app.touchDown(sx, sy); app.touchMove(sx + 20, sy + 20); frame(app)
                                 let dx = rng.unit() * 844, dy = 40 + rng.unit() * 300
@@ -555,7 +555,7 @@ let benchCases: [BenchCase] = [
                                 let sx = tf.x + tf.w - 30, sy = tf.y + tf.h / 2
                                 app.touchDown(sx, sy); app.touchMove(sx - 10, sy - 20); frame(app)
                                 var dx = rng.unit() * 844, dy = 40 + rng.unit() * 250
-                                if let st = g.stones.last, rng.unit() < 0.6 { dx = Double(MAP_X0 + st.c * TILE) + 12; dy = MAP_Y + Double(st.r * TILE) + 12 + 34 }
+                                if let st = g.landmarks.last, rng.unit() < 0.6 { dx = Double(MAP_X0 + st.c * TILE) + 12; dy = MAP_Y + Double(st.r * TILE) + 12 + 34 }
                                 app.touchMove(dx, dy); app.update(1.0 / 60); frame(app)
                                 app.touchMove(844 - dx, dy); app.update(1.0 / 60); frame(app)
                                 if rng.unit() < 0.85 { app.touchUp(844 - dx, dy) } else { app.touchCancel() }
@@ -595,10 +595,10 @@ let benchCases: [BenchCase] = [
         // Prints "cases N, different D" for each. Units: islands.
         let lex = loadLex()
         let n = max(1, Int(ProcessInfo.processInfo.environment["THUMBS_N"] ?? "") ?? 6)
-        let step = max(1, lex.stoneWords.count / n)
+        let step = max(1, lex.landmarkWords.count / n)
         var words: [String] = []
         var i = 0
-        while words.count < n && i < lex.stoneWords.count { words.append(lex.stoneWords[i]); i += step }
+        while words.count < n && i < lex.landmarkWords.count { words.append(lex.landmarkWords[i]); i += step }
         return { t in
             var cases = 0, different = 0, eqCases = 0, eqWrong = 0
             var tiers = Set<Int>()
@@ -643,9 +643,9 @@ let benchCases: [BenchCase] = [
     // ---- package C (the Archipelago) ----
     BenchCase(name: "strand_index_of", reps: 20) {
         // finding a word's place on the chart by name: 1,000 words that are there and 1,000 that are not
-        let lex = loadLex(); let st = Strand(lex: lex)
+        let lex = loadLex(); let st = Archipelago(lex: lex)
         var asks: [String] = []
-        for k in 0..<1000 { let w = lex.stoneWords[(k * 7919) % lex.stoneWords.count]; asks.append(w); asks.append(w + "q") }
+        for k in 0..<1000 { let w = lex.landmarkWords[(k * 7919) % lex.landmarkWords.count]; asks.append(w); asks.append(w + "q") }
         return { t in t.region { var n = 0; for w in asks { if let i = st.index(of: w) { n &+= i } }; benchSink &+= n }; return asks.count }
     },
     BenchCase(name: "probe_strand_tables", reps: 5) {
@@ -654,7 +654,7 @@ let benchCases: [BenchCase] = [
         // and reads each letter of each word once (a sum over the 573,778 bytes laid end to end). No scoring, no
         // ordering, no geometry. Its Ir is a measurement, not a bound, and the count is of this design's tables: a
         // chart kept in other tables could store fewer entries.
-        let lex = loadLex(); let st = Strand(lex: lex)
+        let lex = loadLex(); let st = Archipelago(lex: lex)
         let pixelOf = st.pixelOf, wordAt = st.wordAt
         let tiers = (0..<st.words.count).map { UInt8(st.tier($0)) }
         var bytes: [UInt8] = []; for w in st.words { bytes.append(contentsOf: w.utf8) }
@@ -669,11 +669,11 @@ let benchCases: [BenchCase] = [
         }
     },
     BenchCase(name: "probe_strand_bearings", reps: 5) {
-        // one bearing per charted pixel, by the expression the chart is defined with (Strand.swift: atan2 in degrees
+        // one bearing per charted pixel, by the expression the chart is defined with (Archipelago.swift: atan2 in degrees
         // from north) and nothing else. It bounds only builders that take each pixel's bearing from atan2.
-        let lex = loadLex(); let st = Strand(lex: lex)
+        let lex = loadLex(); let st = Archipelago(lex: lex)
         var at: [(Double, Double)] = []
-        for p in st.pixelOf where p >= 0 { at.append((Double(Int(p) % Strand.W - Strand.CX) + 0.5, Double(Int(p) / Strand.W - Strand.CY) + 0.5)) }
+        for p in st.pixelOf where p >= 0 { at.append((Double(Int(p) % Archipelago.W - Archipelago.CX) + 0.5, Double(Int(p) / Archipelago.W - Archipelago.CY) + 0.5)) }
         return { t in
             t.region {
                 var s = 0.0
@@ -693,7 +693,7 @@ let benchCases: [BenchCase] = [
         w.makeContiguousUTF8(); o.makeContiguousUTF8()
         let lex = Lexicon(words: w, overrides: o)
         // set-up, not measured: where each word starts and ends, and what its line says of it
-        var spans: [(Int, Int, Character, Int, Signature?)] = []
+        var spans: [(Int, Int, Character, Int, Power?)] = []
         var placeOf: [String: Int] = [:]
         let allBytes = Array(w.utf8)
         var at = 0
@@ -703,7 +703,7 @@ let benchCases: [BenchCase] = [
             at += line.utf8.count + 1
             guard parts.count > 1, let code = parts.first, let k = code.first else { continue }
             let bits = code.dropFirst().split(separator: ".")
-            let flags = Int(bits.first ?? "0") ?? 0, pw = bits.count > 1 ? Signature(rawValue: String(bits[1])) : nil
+            let flags = Int(bits.first ?? "0") ?? 0, pw = bits.count > 1 ? Power(rawValue: String(bits[1])) : nil
             p += code.utf8.count
             for word in parts.dropFirst() {
                 p += 1
@@ -714,10 +714,10 @@ let benchCases: [BenchCase] = [
                 p += word.utf8.count
             }
         }
-        let stonePlaces = lex.stoneWords.map { placeOf[$0]! }
-        let sigs = lex.stoneWords.map { UInt64($0.utf8.count) }, powers = lex.stoneWords.map { UInt8($0.utf8.count) }, scores = lex.stoneWords.map { Int16($0.utf8.count) }
-        let curses = curseWords.filter { lex.isStone($0) }
-        var keptPowers: [String: Signature] = [:]
+        let landmarkPlaces = lex.landmarkWords.map { placeOf[$0]! }
+        let sigs = lex.landmarkWords.map { UInt64($0.utf8.count) }, powers = lex.landmarkWords.map { UInt8($0.utf8.count) }, scores = lex.landmarkWords.map { Int16($0.utf8.count) }
+        let curses = curseWords.filter { lex.isLandmark($0) }
+        var keptPowers: [String: Power] = [:]
         return { t in
             var n = 0
             t.region {
@@ -726,7 +726,7 @@ let benchCases: [BenchCase] = [
                 benchSink &+= Int(truncatingIfNeeded: s)
                 var table: [String: (Character, Int)] = [:]
                 table.reserveCapacity(110_000)
-                var powerOf: [String: Signature] = [:]
+                var powerOf: [String: Power] = [:]
                 var made: [String] = []
                 made.reserveCapacity(spans.count)
                 w.utf8.withContiguousStorageIfAvailable { buf in
@@ -738,13 +738,13 @@ let benchCases: [BenchCase] = [
                     }
                 }!
                 for c in curses { powerOf[c] = .curse }
-                var stoneWords: [String] = [], a: [UInt64] = [], b: [UInt8] = [], c: [Int16] = []
-                stoneWords.reserveCapacity(stonePlaces.count); a.reserveCapacity(stonePlaces.count); b.reserveCapacity(stonePlaces.count); c.reserveCapacity(stonePlaces.count)
-                for i in 0..<stonePlaces.count { stoneWords.append(made[stonePlaces[i]]); a.append(sigs[i]); b.append(powers[i]); c.append(scores[i]) }
+                var landmarkWords: [String] = [], a: [UInt64] = [], b: [UInt8] = [], c: [Int16] = []
+                landmarkWords.reserveCapacity(landmarkPlaces.count); a.reserveCapacity(landmarkPlaces.count); b.reserveCapacity(landmarkPlaces.count); c.reserveCapacity(landmarkPlaces.count)
+                for i in 0..<landmarkPlaces.count { landmarkWords.append(made[landmarkPlaces[i]]); a.append(sigs[i]); b.append(powers[i]); c.append(scores[i]) }
                 n = table.count
-                check(n == lex.entries.count && powerOf.count == lexPowers.count && stoneWords.count == lex.stoneWords.count, "probe_lexicon_tables: not the lexicon's tables")
+                check(n == lex.entries.count && powerOf.count == lexPowers.count && landmarkWords.count == lex.landmarkWords.count, "probe_lexicon_tables: not the lexicon's tables")
                 keptPowers = powerOf
-                benchKeep((table, stoneWords, a, b, c))
+                benchKeep((table, landmarkWords, a, b, c))
             }
             benchKeep(keptPowers)
             return n
@@ -764,7 +764,7 @@ let benchCases: [BenchCase] = [
         var set = false
         for dr in -2...2 { for dc in -2...2 where !set && g.isOpen(m.c + dc, m.r + dr) { set = g.place(w, m.c + dc, m.r + dr) == nil } }
         check(set && g.island.lanes.count == 4, "bench: routes scene")
-        return { t in t.region { benchKeep(g.routes(ifStoneAt: Cell(m.c + 1, m.r))) }; return g.island.lanes.count }
+        return { t in t.region { benchKeep(g.routes(ifLandmarkAt: Cell(m.c + 1, m.r))) }; return g.island.lanes.count }
     },
     BenchCase(name: "probe_night_count", reps: 5) {
         // The counted work of night_tick's own scene and nothing else (docs/NOTES.md, package D): on every beat one read of
@@ -779,22 +779,22 @@ let benchCases: [BenchCase] = [
         while gm.phase == .day {
             for _ in 0..<2 {
                 var best: String? = nil
-                for w in lex.stoneWords where w.count <= 5 && gm.canSpell(w) { if best == nil || gm.power(w) > gm.power(best!) { best = w } }
+                for w in lex.landmarkWords where w.count <= 5 && gm.canSpell(w) { if best == nil || gm.power(w) > gm.power(best!) { best = w } }
                 guard let w = best else { break }
                 var spot: Cell? = nil
-                for s in gm.stones { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
+                for s in gm.landmarks { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
                 if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]; for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
                 if let t = spot { _ = gm.place(w, t.c, t.r) }
             }
             gm.beginNight()
             while gm.phase == .night {
-                let live = gm.gaps.filter { !$0.dead }.count, coming = gm.gapsToCome
-                let attackers = gm.stones.filter { $0.atk > 0 }.count
+                let live = gm.erasures.filter { !$0.dead }.count, coming = gm.erasuresToCome
+                let attackers = gm.landmarks.filter { $0.atk > 0 }.count
                 let ev = gm.nightTick()
                 var lost = 0, unmade = 0, emptied = 0
                 for e in ev {
                     switch e {
-                    case .stoneLost: lost += 1
+                    case .landmarkLost: lost += 1
                     case .unmade: unmade += 1
                     case .harvest(_, _, _, let tile): if tile != nil { emptied += 1 }
                     default: break
@@ -805,7 +805,7 @@ let benchCases: [BenchCase] = [
                 var cells = 0
                 if emptied > 0 { cells += walkable - lost - unmade; rebuilds += 1 }      // built again before the erasures moved
                 if lost + unmade > 0 { cells += walkable; rebuilds += 1 }                // and again after them
-                scene.append((live + coming - gm.gapsToCome, attackers, ev.count, cells))
+                scene.append((live + coming - gm.erasuresToCome, attackers, ev.count, cells))
             }
             if gm.phase == .dawn { gm.nextDay() }
         }
@@ -813,16 +813,16 @@ let benchCases: [BenchCase] = [
         var te = 0, ta = 0, tv = 0, tc = 0, most = 1
         for s in scene { te += s.erasures; ta += s.attackers; tv += s.events; tc += s.cells; most = max(most, s.erasures, s.attackers) }
         print("probe_night_count scene: beats \(scene.count), erasures in play \(te), landmarks able to attack \(ta), events \(tv), field rebuilds \(rebuilds) with \(tc) walkable tiles")
-        let gaps = (0..<most).map { Erasure(id: $0, p: Cell(0, 0), hp: 1, atk: 1, every: 1, kind: 0) }
-        let stones = (0..<most).map { Landmark(word: "oak", c: $0, r: 0, kind: "W") }
-        let event = NightEvent.gapGone(cell: Cell(0, 0))
+        let erasures = (0..<most).map { Erasure(id: $0, p: Cell(0, 0), hp: 1, atk: 1, every: 1, kind: 0) }
+        let landmarks = (0..<most).map { Landmark(word: "oak", c: $0, r: 0, kind: "W") }
+        let event = NightEvent.erasureGone(cell: Cell(0, 0))
         var field = [Int](repeating: 0, count: COLS * ROWS)
         return { t in
             t.region {
                 var sum = 0
                 for s in scene {
-                    for i in 0..<s.erasures { sum &+= gaps[i].hp }
-                    for i in 0..<s.attackers { sum &+= stones[i].atk }
+                    for i in 0..<s.erasures { sum &+= erasures[i].hp }
+                    for i in 0..<s.attackers { sum &+= landmarks[i].atk }
                     if s.events > 0 {
                         var ev: [NightEvent] = []
                         for _ in 0..<s.events { ev.append(event) }

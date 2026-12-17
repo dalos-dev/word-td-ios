@@ -18,13 +18,13 @@ func need<T>(_ what: String, _ make: () throws -> T) -> T {
     do { return try make() } catch { print("FAIL: \(what): \(error)"); exit(1) }
 }
 /// The landmark a check has just set on a tile, or a stop that names the tile.
-func landmark(_ g: Game, _ c: Int, _ r: Int) -> Landmark { return need(g.stone(c, r), "no landmark at \(c), \(r)") }
+func landmark(_ g: Game, _ c: Int, _ r: Int) -> Landmark { return need(g.landmark(c, r), "no landmark at \(c), \(r)") }
 
 /// A plain bot: strongest words it can spell, set beside the routes gaps will take.
 func botDay(_ gm: Game, maxLen: Int = 9) {
     func spot(_ kind: Character) -> Cell? {
         var routeTiles = Set<Cell>()
-        if gm.stones.isEmpty { for p in gm.island.paths { for c in p { routeTiles.insert(c) } } }
+        if gm.landmarks.isEmpty { for p in gm.island.paths { for c in p { routeTiles.insert(c) } } }
         else { for l in gm.island.lanes { for c in gm.predictedRoute(l) { routeTiles.insert(c) } } }
         let reach = max(1.0, need(kinds[kind], "no landmark kind \(kind)").reach)
         var best: Cell? = nil; var bs = -1e9
@@ -33,24 +33,24 @@ func botDay(_ gm: Game, maxLen: Int = 9) {
             if kind == "N" { for (a, b) in fourWays where "osg".contains(gm.at(c + a, r + b)) { sc += 10 } }
             else {
                 for t in routeTiles where Game.inRange(reach, c, r, t.c, t.r) { sc += 1 }
-                for (a, b) in fourWays where gm.stone(c + a, r + b) != nil { sc += 0.5 }
+                for (a, b) in fourWays where gm.landmark(c + a, r + b) != nil { sc += 0.5 }
                 if routeTiles.contains(Cell(c, r)) { sc -= 0.4 }
             }
             if sc > bs { bs = sc; best = Cell(c, r) }
         } }
         return best
     }
-    for w in gm.freeStones { if let p = spot(need(gm.lex.kind(w), "free landmark \(w) is not in the lexicon")) { gm.place(w, p.c, p.r, free: true) } }
+    for w in gm.freeLandmarks { if let p = spot(need(gm.lex.kind(w), "free landmark \(w) is not in the lexicon")) { gm.place(w, p.c, p.r, free: true) } }
     var guardN = 0
     while guardN < 6 {
         guardN += 1
         guard var w = gm.lex.spellable(gm.rack).best else { break }
         if w.count > maxLen { break }
-        let fighters = gm.stones.filter { $0.atk > 0 }.count
+        let fighters = gm.landmarks.filter { $0.atk > 0 }.count
         if fighters == 0 && gm.lex.kind(w) == "N" {
             // insist on a fighter first: try dropping to any non-harvester
             var found: String? = nil
-            for cand in gm.lex.stoneWords where gm.lex.kind(cand) != "N" && gm.canSpell(cand) { if found.map({ wordPower(cand) > wordPower($0) }) ?? true { found = cand } }
+            for cand in gm.lex.landmarkWords where gm.lex.kind(cand) != "N" && gm.canSpell(cand) { if found.map({ wordPower(cand) > wordPower($0) }) ?? true { found = cand } }
             if let f = found { w = f }
         }
         guard let p = spot(need(gm.lex.kind(w), "\(w) is not in the lexicon")) else { break }
@@ -140,13 +140,13 @@ func runTests() {
     for (w, _, t) in ref { check(wordTier(w) == t, "tier \(w): \(wordTier(w)) vs \(t)") }     // tiers still match the Python reference; power no longer does, by design
     check(wordPower("sea") == 5 && wordPower("lantern") == 18, "word power: letters plus two per letter past the second")
     check(lex.kind("gull") == "H" && lex.kind("tar") == "N" && lex.isTelling("quietly"), "lexicon")
-    print("words", lex.entries.count, "stone words", lex.stoneWords.count)
+    print("words", lex.entries.count, "stone words", lex.landmarkWords.count)
     var dual = 0
     for (w, e) in lex.entries where e.0 != "-" && e.1 != 0 { dual += 1; if dual < 4 { print("both roles:", w) } }
     check(dual == 0, "every word has exactly one role (\(dual) have two)")
-    check(lex.isStone("bear") && lex.isStone("anchor") && lex.isStone("torch") && !lex.isStone("run") && lex.isTelling("run") && !lex.isStone("cold") && lex.isTelling("burn"),
+    check(lex.isLandmark("bear") && lex.isLandmark("anchor") && lex.isLandmark("torch") && !lex.isLandmark("run") && lex.isTelling("run") && !lex.isLandmark("cold") && lex.isTelling("burn"),
         "roles follow common use")
-    check(!lex.isWord("ox") && !lex.isWord("at") && lex.isStone("sea"), "three-letter minimum")
+    check(!lex.isWord("ox") && !lex.isWord("at") && lex.isLandmark("sea"), "three-letter minimum")
 
     let gm = Game(lex: lex, word: "compass", seed: 1)
     var run: Cell? = nil
@@ -206,16 +206,16 @@ func runTests() {
     let data = need("the save does not serialise") { try JSONSerialization.data(withJSONObject: gs.snapshot()) }
     let read = need("the save does not parse") { try JSONSerialization.jsonObject(with: data) }
     let gb = need(Game.restore(lex: lex, from: need(read as? [String: Any], "the save does not read back as a dictionary")), "snapshot restores")
-    check(gb.night == gs.night && gb.rack == gs.rack && gb.stones.count == gs.stones.count && gb.res == gs.res, "restored day matches")
-    for (a_, b_) in zip(gs.stones, gb.stones) { check(a_.word == b_.word && a_.cell == b_.cell && a_.hp == b_.hp && a_.maxhp == b_.maxhp && a_.atk == b_.atk && a_.reach == b_.reach, "restored stone \(a_.word)") }
+    check(gb.night == gs.night && gb.rack == gs.rack && gb.landmarks.count == gs.landmarks.count && gb.res == gs.res, "restored day matches")
+    for (a_, b_) in zip(gs.landmarks, gb.landmarks) { check(a_.word == b_.word && a_.cell == b_.cell && a_.hp == b_.hp && a_.maxhp == b_.maxhp && a_.atk == b_.atk && a_.reach == b_.reach, "restored stone \(a_.word)") }
     let pa = gs.runNight(), pb = gb.runNight()
-    check(pa == pb && gs.kills == gb.kills && gs.stones.count == gb.stones.count && gs.rack == gb.rack, "night after restore matches")
+    check(pa == pb && gs.kills == gb.kills && gs.landmarks.count == gb.landmarks.count && gs.rack == gb.rack, "night after restore matches")
     check(Game.restore(lex: lex, from: ["word": "harbor", "night": 2]) == nil && Game.restore(lex: lex, from: [:]) == nil, "broken snapshots are refused")
     // hints are words the rack can really spell, and can attack
     for seed in 0..<300 {
         let gh = Game(lex: lex, word: "tide", seed: UInt64(seed))
         guard let h = lex.hint(gh.rack, prefer: []) else { check(false, "hint exists for \(String(gh.rack))"); return }
-        check(gh.canSpell(h) && lex.isStone(h) && lex.kind(h) != "N" && h.count >= 3, "hint \(h) is playable")
+        check(gh.canSpell(h) && lex.isLandmark(h) && lex.kind(h) != "N" && h.count >= 3, "hint \(h) is playable")
     }
     // unused letters carry over, and the refilled rack is still playable
     let gk = Game(lex: lex, word: "tide", seed: 21)
@@ -253,7 +253,7 @@ func runTests() {
         gm2.rack = Array("sand"); check(gm2.place("sand", p2.c, p2.r) == nil, "place sand two tiles from tar")
         let st = landmark(gm2, p2.c, p2.r)
         check(st.reach == 3 && st.atk == 0 && (gm2.gather(c: st.c, r: st.r, reach: st.reach, cap: 9)["tar"] ?? 0) >= 1, "a Material reaches tar two tiles away")
-        gm2.rack = Array("eel"); for r in 0..<ROWS { for c in 0..<COLS where gm2.isOpen(c, r) && gm2.stones.count == 1 { _ = gm2.place("eel", c, r) } }
+        gm2.rack = Array("eel"); for r in 0..<ROWS { for c in 0..<COLS where gm2.isOpen(c, r) && gm2.landmarks.count == 1 { _ = gm2.place("eel", c, r) } }
         let tarBefore = need(gm2.res["tar"], "no ink count"); _ = gm2.runNight()
         check(gm2.phase == .lost || need(gm2.res["tar"], "no ink count") > tarBefore, "tar came in at dawn")
     } else { print("  (no open tile two from tar on this island; range harvest not exercised)") }
@@ -264,7 +264,7 @@ func runTests() {
     for (a_, b_) in fourWays where gsig.isOpen(ps[3].c + a_, ps[3].r + b_) && wallSpot == nil { wallSpot = Cell(ps[3].c + a_, ps[3].r + b_) }
     if let wsp = wallSpot { check(gsig.place("wall", wsp.c, wsp.r) == nil && landmark(gsig, wsp.c, wsp.r).has(.armour), "wall is armoured") }
     gsig.beginNight(); var burned = false
-    while gsig.phase == .night { _ = gsig.nightTick(); if gsig.gaps.contains(where: { $0.burn > 0 }) { burned = true } }
+    while gsig.phase == .night { _ = gsig.nightTick(); if gsig.erasures.contains(where: { $0.burn > 0 }) { burned = true } }
     check(burned, "something was set alight")
     // modifiers that mean something give what they mean
     let gh = Game(lex: lex, word: "tide", seed: 6); let hp0 = gh.island.paths[0]
@@ -289,11 +289,11 @@ func runTests() {
     ge3.res["tar"] = 5
     check(ge3.hintCost == 0 && ge3.payHint(free: false) && ge3.res["tar"] == 5 && ge3.hintCost == 5 && ge3.payHint(free: false) && ge3.res["tar"] == 0 && !ge3.payHint(free: false),
         "the first hint is free, then hints cost ink")
-    check(ge3.openDraft() && ge3.relicOffer.count == 3 && ge3.res["glass"] == 80, "shells lay out three curios")
-    check(ge3.rerollCost == 0 && ge3.reroll() && ge3.rerollCost == 1 && ge3.reroll() && ge3.rerollCost == 2 && ge3.relicOffer.count == 3,
+    check(ge3.openDraft() && ge3.curioOffer.count == 3 && ge3.res["glass"] == 80, "shells lay out three curios")
+    check(ge3.rerollCost == 0 && ge3.reroll() && ge3.rerollCost == 1 && ge3.reroll() && ge3.rerollCost == 2 && ge3.curioOffer.count == 3,
         "the first reroll of the day is free, then 1, 2, 4")
-    let chosen = ge3.relicOffer[0]
-    check(ge3.pickRelic(0) && ge3.relics == [chosen] && ge3.relicOffer.isEmpty, "one curio is kept")
+    let chosen = ge3.curioOffer[0]
+    check(ge3.pickCurio(0) && ge3.curios == [chosen] && ge3.curioOffer.isEmpty, "one curio is kept")
     // a line makes its landmarks stronger without leaving them hurt
     let gl = Game(lex: lex, word: "tide", seed: 4); let lp = gl.island.paths[0]
     var lineAt: Cell? = nil
@@ -319,9 +319,9 @@ func runTests() {
         while gh2.phase == .night && beats < 60 { _ = gh2.nightTick(); beats += 1 }
         check(gh2.res.values.reduce(0, +) > before, "a harvester gathers during the night")
     }
-    for p in Signature.allCases where p != .curse {
+    for p in Power.allCases where p != .curse {
         let ex = p.examples.lowercased().components(separatedBy: " · ")
-        check(ex.count == 2 && powerOf(ex[0]) == p && lex.isStone(ex[0]) && powerOf(ex[1]) == p && !lex.isStone(ex[1]), "guide examples for \(p.short) are true: \(p.examples) -> \(String(describing: powerOf(ex[0]))) \(String(describing: ex.count > 1 ? powerOf(ex[1]) : nil))")
+        check(ex.count == 2 && powerOf(ex[0]) == p && lex.isLandmark(ex[0]) && powerOf(ex[1]) == p && !lex.isLandmark(ex[1]), "guide examples for \(p.short) are true: \(p.examples) -> \(String(describing: powerOf(ex[0]))) \(String(describing: ex.count > 1 ? powerOf(ex[1]) : nil))")
     }
     // combos: two powers on one stone, each pair reachable, and the rule acts
     for y in Synergy.allCases { check(y.pair.0 != y.pair.1, "combo \(y.name) is a pair") }
@@ -330,14 +330,14 @@ func runTests() {
     let rose = landmark(gc, cp[3].c, cp[3].r); let th0 = rose.thorn
     check(rose.has(.thorns) && gc.tell("hard", cp[3].c, cp[3].r) == nil && rose.syn(.bastion) && rose.thorn == th0 * 2 && rose.combos.contains(.bastion),
         "HARD on ROSE makes Bastion and doubles its thorns")
-    let k1 = stoneKey(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), k0 = stoneKey(kind: rose.kind, powers: [.thorns],
+    let k1 = landmarkKey(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), k0 = landmarkKey(kind: rose.kind, powers: [.thorns],
         combos: [], bearing: false)
-    let art1 = renderStone(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), art0 = renderStone(kind: rose.kind,
+    let art1 = renderLandmark(kind: rose.kind, powers: rose.powers, combos: rose.combos, bearing: false), art0 = renderLandmark(kind: rose.kind,
         powers: [.thorns], combos: [], bearing: false)
     check(k1 != k0 && art1.px != art0.px, "a modified stone looks different")
     var looks = Set<[UInt8]>()
-    for p in Signature.allCases { looks.insert(renderStone(kind: "W", powers: [p], combos: [], bearing: false).px) }
-    check(looks.count == Signature.allCases.count, "every power marks a stone its own way (\(looks.count) of \(Signature.allCases.count))")
+    for p in Power.allCases { looks.insert(renderLandmark(kind: "W", powers: [p], combos: [], bearing: false).px) }
+    check(looks.count == Power.allCases.count, "every power marks a stone its own way (\(looks.count) of \(Power.allCases.count))")
     // swapping leaves alone the letters held for the word being spelled
     let gsw = Game(lex: lex, word: "tide", seed: 12); let heldBefore = gsw.rack
     let swapped = gsw.swapRack(keeping: [0, 2, 5])
@@ -347,28 +347,28 @@ func runTests() {
     check(!gsw.swapRack(keeping: Array(gsw.rack.indices)), "nothing to swap when every letter is held")
     // names are not words here, unless the word also means something ordinary, and then it is that
     check(!lex.isWord("david") && !lex.isWord("paris") && !lex.isWord("mary"), "names alone are not words")
-    check(lex.isStone("china") && lex.kind("china") == "W" && lex.isStone("turkey") && lex.kind("turkey") == "H", "CHINA is porcelain and TURKEY is a bird")
+    check(lex.isLandmark("china") && lex.kind("china") == "W" && lex.isLandmark("turkey") && lex.kind("turkey") == "H", "CHINA is porcelain and TURKEY is a bird")
     // kin, slots, curses, aim
     let gk2 = Game(lex: lex, word: "tide", seed: 9); let kp = gk2.island.paths[0]
     gk2.rack = Array("emberhot"); _ = gk2.place("ember", kp[3].c, kp[3].r)
     let em = landmark(gk2, kp[3].c, kp[3].r); let ea = em.atk
     check(gk2.tellingEffect("hot", on: em).hasPrefix("kin") && gk2.tell("hot", kp[3].c, kp[3].r) == nil && em.kin && em.atk > ea, "HOT on EMBER is kin and adds damage")
     gk2.rack = Array("sharpcold"); check(gk2.tell("sharp", kp[3].c, kp[3].r) == nil && gk2.tell("cold", kp[3].c, kp[3].r) == "full", "two modifiers at most")
-    check(powerOf("crap") == .curse && lex.isStone("crap"), "crude words are cursed")
+    check(powerOf("crap") == .curse && lex.isLandmark("crap"), "crude words are cursed")
     gk2.rack = Array("crap"); var cs: Cell? = nil
     for q in kp where cs == nil && gk2.isOpen(q.c, q.r) { cs = q }
     if let q = cs { _ = gk2.place("crap", q.c, q.r); let cr = landmark(gk2, q.c, q.r); check(cr.cursed && cr.slots == 1, "a cursed word takes one modifier") }
     let ge5 = Game(lex: lex, word: "tide", seed: 2); ge5.rack = Array("oak"); let ep = ge5.island.paths[0][2]; _ = ge5.place("oak", ep.c, ep.r)
     ge5.night = 5; ge5.beginNight(); var sawBoss = ge5.bossTonight
-    while ge5.phase == .night { _ = ge5.nightTick(); if ge5.gaps.contains(where: { $0.kind == 3 }) { sawBoss = true } }
+    while ge5.phase == .night { _ = ge5.nightTick(); if ge5.erasures.contains(where: { $0.kind == 3 }) { sawBoss = true } }
     check(sawBoss, "a boss comes on the fifth night")
     if ge5.phase == .won { ge5.stayOn()
         check(ge5.phase == .dawn && ge5.endless, "an island can be held past five nights")
         ge5.nextDay()
         check(ge5.night == NIGHTS + 1 && ge5.phase == .night && ge5.place("oak", 0, 0) != nil, "past the last wave the next comes at once, with no building") }
     // every power is reachable from real words
-    var seenPowers = Set<Signature>(); for (_, p) in lexPowers { seenPowers.insert(p) }
-    check(seenPowers.count == Signature.allCases.count, "every power has words (\(seenPowers.count) of \(Signature.allCases.count))")
+    var seenPowers = Set<Power>(); for (_, p) in lexPowers { seenPowers.insert(p) }
+    check(seenPowers.count == Power.allCases.count, "every power has words (\(seenPowers.count) of \(Power.allCases.count))")
     print("unit checks ok")
 }
 
@@ -378,7 +378,7 @@ func stress() {
     var maxAttempt = 0, fallback = 0, first = 0
     var tierN = [Int](repeating: 0, count: 9), laneSum = [Int](repeating: 0, count: 9)
     var minRoute = 99, minOpen = 999
-    for w in lex.stoneWords {
+    for w in lex.landmarkWords {
         let isl = generateIsland(w)
         if isl.attempt < 0 { fallback += 1; continue }
         maxAttempt = max(maxAttempt, isl.attempt); if isl.attempt == 0 { first += 1 }
@@ -387,7 +387,7 @@ func stress() {
         var open = 0; for row in isl.g { for ch in row where ch == "." { open += 1 } }
         minOpen = min(minOpen, open)
     }
-    let n = lex.stoneWords.count
+    let n = lex.landmarkWords.count
     print("islands", n, "fallbacks", fallback)
     print(String(format: "first try %.1f%%, most retries %d, %.2f ms each, shortest route %d, fewest open tiles %d", 100 * Double(first) / Double(n),
         maxAttempt, 1000 * Date().timeIntervalSince(t0) / Double(n), minRoute, minOpen))
@@ -405,7 +405,7 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
         g.beginNight()
         while g.phase == .night { _ = g.nightTick() }
         if g.phase == .lost { return -1 }
-        return 1000 + g.stones.reduce(0) { $0 + $1.hp } + (g.night <= 3 ? 3 : 1) * g.report.gained.values.reduce(0, +)
+        return 1000 + g.landmarks.reduce(0) { $0 + $1.hp } + (g.night <= 3 ? 3 : 1) * g.report.gained.values.reduce(0, +)
     }
     func tiles() -> [Cell] {
         var seen = Set<Cell>(); var out: [Cell] = []
@@ -413,7 +413,7 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
             let q = Cell(p.c + dc, p.r + dr)
             if gm.isOpen(q.c, q.r) && !seen.contains(q) { seen.insert(q); out.append(q) }
         } } } }
-        for s in gm.stones { for (a, b) in fourWays { let q = Cell(s.c + a, s.r + b)
+        for s in gm.landmarks { for (a, b) in fourWays { let q = Cell(s.c + a, s.r + b)
             if gm.isOpen(q.c, q.r) && !seen.contains(q) { seen.insert(q)
             out.append(q) } } }
         // and a few tiles that reach something worth harvesting
@@ -429,22 +429,22 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
     while gm.phase == .day {
         if spend {
             while gm.buyRack() {}
-            if gm.relicOffer.isEmpty { _ = gm.openDraft() }
-            if !gm.relicOffer.isEmpty { _ = gm.pickRelic(0) }
+            if gm.curioOffer.isEmpty { _ = gm.openDraft() }
+            if !gm.curioOffer.isEmpty { _ = gm.pickCurio(0) }
             var cnt: [Character: Int] = [:]; for ch in gm.rack { cnt[ch, default: 0] += 1 }
             for (ch, _) in cnt.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).prefix(3) { _ = gm.engrave(ch) }
             if gm.rackSize >= Game.maxRack { _ = gm.buyHarvest() }
         }
         for _ in 0..<(spend ? 3 : 2) {
             var cands: [String] = []
-            for w in lex.stoneWords where w.count <= maxLen && gm.canSpell(w) { cands.append(w) }
+            for w in lex.landmarkWords where w.count <= maxLen && gm.canSpell(w) { cands.append(w) }
             cands.sort { gm.power($0) != gm.power($1) ? gm.power($0) > gm.power($1) : $0 < $1 }
             var words = Array(cands.prefix(2))
             if let withPower = cands.first(where: { powerOf($0) != nil && !words.contains($0) }) { words.append(withPower) }
             if spend, let hv = cands.first(where: { lex.kind($0) == "N" || powerOf($0) == .tool }), !words.contains(hv) { words.append(hv) }
             if words.isEmpty { break }
             let snap = gm.snapshot()
-            var best = gm.stones.isEmpty ? -2 : (Game.restore(lex: lex, from: snap).map { outcome($0) } ?? -2)
+            var best = gm.landmarks.isEmpty ? -2 : (Game.restore(lex: lex, from: snap).map { outcome($0) } ?? -2)
             var bestMove: (String, Cell)? = nil
             for w in words { for t in tiles() {
                 guard let g2 = Game.restore(lex: lex, from: snap), g2.place(w, t.c, t.r) == nil else { continue }
@@ -458,10 +458,10 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
             if gm.night <= 3 {
                 // which resources does nobody reach yet?
                 var reached = Set<String>()
-                for st in gm.stones where st.yields > 0 { for (k, v) in gm.gather(c: st.c, r: st.r, reach: st.reach, cap: 99) where v > 0 { reached.insert(k) } }
+                for st in gm.landmarks where st.yields > 0 { for (k, v) in gm.gather(c: st.c, r: st.r, reach: st.reach, cap: 99) where v > 0 { reached.insert(k) } }
                 if reached.count < 3 {
                     var hv: String? = nil
-                    for w in lex.stoneWords where gm.canSpell(w) && (lex.kind(w) == "N" || powerOf(w) == .tool) { if hv.map({ w.count < $0.count }) ?? true { hv = w } }
+                    for w in lex.landmarkWords where gm.canSpell(w) && (lex.kind(w) == "N" || powerOf(w) == .tool) { if hv.map({ w.count < $0.count }) ?? true { hv = w } }
                     if let hw = hv {
                         var bestT: Cell? = nil, bestN = 0
                         for r in 0..<ROWS { for c in 0..<COLS where gm.isOpen(c, r) {
@@ -474,7 +474,7 @@ func playExpert(_ lex: Lexicon, _ word: String, maxLen: Int, spend: Bool, mods: 
                 }
             }
         }
-        if mods, let target = gm.stones.max(by: { $0.atk < $1.atk }) {
+        if mods, let target = gm.landmarks.max(by: { $0.atk < $1.atk }) {
             var bestM: String? = nil
             for (w, e) in lex.entries where e.0 == "-" && w.count <= maxLen && gm.canSpell(w) { if bestM.map({ gm.power(w) > gm.power($0) }) ?? true { bestM = w } }
             if let m = bestM { _ = gm.tell(m, target.c, target.r) }
@@ -495,7 +495,7 @@ func balance(_ args: [String]) {
     var tries = 0
     while tries < 40000 && byTier[1...].contains(where: { $0.count < per }) {
         tries += 1
-        let w = lex.stoneWords[rng.int(lex.stoneWords.count)]
+        let w = lex.landmarkWords[rng.int(lex.landmarkWords.count)]
         let t = wordTier(w)
         if byTier[t].count < per { byTier[t].append(w) }
     }
@@ -523,23 +523,23 @@ func trace(_ word: String) {
     while gm.phase == .day {
         for _ in 0..<2 {
             var best: String? = nil
-            for w in lex.stoneWords where w.count <= 5 && gm.canSpell(w) { if best.map({ gm.power(w) > gm.power($0) }) ?? true { best = w } }
+            for w in lex.landmarkWords where w.count <= 5 && gm.canSpell(w) { if best.map({ gm.power(w) > gm.power($0) }) ?? true { best = w } }
             guard let w = best else { break }
             // beside an existing landmark if there is one, else near the middle of the first path
             var spot: Cell? = nil
-            for s in gm.stones { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
+            for s in gm.landmarks { for (a, b) in fourWays where spot == nil && gm.isOpen(s.c + a, s.r + b) { spot = Cell(s.c + a, s.r + b) } }
             if spot == nil, let p = gm.island.paths.first { let m = p[p.count * 2 / 3]
                 for dr in -2...2 { for dc in -2...2 where spot == nil && gm.isOpen(m.c + dc, m.r + dr) { spot = Cell(m.c + dc, m.r + dr) } } }
             if let t = spot { _ = gm.place(w, t.c, t.r) }
         }
         let n = gm.night
         let cnt = gm.island.lanes.reduce(0) { $0 + gm.laneCount($1, night: n) }
-        let hp0 = (HP_A + HP_T * Double(gm.tier)) * pow(HP_G + HP_GT * INTENSITY[gm.tier], Double(n - 1)) * GAP_HP
-        let atkSum = gm.stones.reduce(0) { $0 + $1.atk }, hpSum = gm.stones.reduce(0) { $0 + $1.hp }, mx = gm.stones.reduce(0) { $0 + $1.maxhp }
+        let hp0 = (HP_A + HP_T * Double(gm.tier)) * pow(HP_G + HP_GT * INTENSITY[gm.tier], Double(n - 1)) * ERASURE_HP
+        let atkSum = gm.landmarks.reduce(0) { $0 + $1.atk }, hpSum = gm.landmarks.reduce(0) { $0 + $1.hp }, mx = gm.landmarks.reduce(0) { $0 + $1.maxhp }
         gm.beginNight(); var beats = 0
         while gm.phase == .night { _ = gm.nightTick(); beats += 1 }
-        let after = gm.stones.reduce(0) { $0 + $1.hp }
-        print(String(format: "night %2d: %3d erasures x %5.1f hp = %6.0f | %2d landmarks, atk/beat %3d, hp %4d/%4d -> %4d | beats %3d | %@", n, cnt, hp0, Double(cnt) * hp0, gm.stones.count, atkSum, hpSum, mx, after, beats, "\(gm.phase)"))
+        let after = gm.landmarks.reduce(0) { $0 + $1.hp }
+        print(String(format: "night %2d: %3d erasures x %5.1f hp = %6.0f | %2d landmarks, atk/beat %3d, hp %4d/%4d -> %4d | beats %3d | %@", n, cnt, hp0, Double(cnt) * hp0, gm.landmarks.count, atkSum, hpSum, mx, after, beats, "\(gm.phase)"))
         if gm.phase == .dawn { gm.nextDay() }
     }
 }

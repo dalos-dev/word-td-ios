@@ -60,6 +60,8 @@ file with comments and white space removed.
 | `tools/metrics.sh` | Code-quality metrics, one per line. |
 | `tools/coverage.sh` | Which code the identity check exercises (about 40 minutes). |
 | `build/core_test equiv_engine`, `equiv_pictures`, `equiv_words`, `equiv_strand` | Old-against-new comparisons; each must report 0 different. |
+| `build/core_test equiv_night` | The endless-night fix: old engine against current, and a bound on night length. |
+| `tools/rename_identifiers.py`, `tools/wrap_long_literals.py`, `tools/same_code.py` | Mechanical renames and reflows, and the proof that a reflow changed no code. |
 
 ## Known defects
 

@@ -1,5 +1,5 @@
 // The Archipelago chart: every noun in the word list as one speck around a central island, placed by letter and difficulty,
-// with pan and zoom views. ("Strand" is the earlier name for the Archipelago.)
+// with pan and zoom views.
 
 import Foundation
 
@@ -7,7 +7,7 @@ import Foundation
 /// A grain's bearing from the island is its first letter (A at north, clockwise, each letter's slice sized by its
 /// word count); its distance is its difficulty. Uncharted islets are open water that darkens with depth. Charting a
 /// word turns its islet to sand: dry near the shore, under more and more water further out.
-final class Strand {
+final class Archipelago {
     static let W = 540, H = 390, CX = 268, CY = 195
     static let R0 = 22.0
     let words: [String]
@@ -17,7 +17,7 @@ final class Strand {
     private(set) var rmax = 0.0
     private var tiers: [UInt8]
 
-    convenience init(lex: Lexicon) { self.init(words: lex.stoneWords) }
+    convenience init(lex: Lexicon) { self.init(words: lex.landmarkWords) }
 
     /// Scratch space for the builder: `count` copies of `v`. The caller frees it.
     private static func scratch<T>(_ count: Int, _ v: T) -> UnsafeMutableBufferPointer<T> {
@@ -35,18 +35,18 @@ final class Strand {
     /// ASCII matters to `index(of:)`: only then is a word equal to nothing but itself, however the asked name is spelt.
     /// The order is used twice: ties between words of one score fall in list order, and `index(of:)` searches the list.
     /// Each step below does once what its result needs: one score per word, one distance and one bearing per pixel
-    /// used, one store per table entry. Linux/equiv/equiv_strand.swift checks the result against the first, sort-based builder.
+    /// used, one store per table entry. Linux/equiv/equiv_archipelago.swift checks the result against the first, sort-based builder.
     init(words ws: [String]) {
-        let W = Strand.W, H = Strand.H, CX = Strand.CX, CY = Strand.CY
+        let W = Archipelago.W, H = Archipelago.H, CX = Archipelago.CX, CY = Archipelago.CY
         words = ws
         let n = ws.count
 
         // 1. Words. A word's score is its letter values plus two per letter: what `wordTier` cuts into tiers, and
         // what orders a letter's words outward. Scores are small whole numbers, so the tier is looked up per score
         // and the words are put in (first letter, score, list order) order by counting, without comparing words.
-        let score = Strand.scratch(n, of: Int.self)
-        let letter = Strand.scratch(n, of: UInt8.self)            // 0...25, or 26 for a word that starts with no letter
-        let value = Strand.scratch(256, 2)                        // what one byte of a word adds to its score
+        let score = Archipelago.scratch(n, of: Int.self)
+        let letter = Archipelago.scratch(n, of: UInt8.self)            // 0...25, or 26 for a word that starts with no letter
+        let value = Archipelago.scratch(256, 2)                        // what one byte of a word adds to its score
         defer { score.deallocate(); letter.deallocate(); value.deallocate() }
         for l in 0..<26 { value[97 + l] = 2 + letterValues[l] }
         var lo = Int.max, hi = Int.min
@@ -70,10 +70,10 @@ final class Strand {
         }
         for i in 1..<max(n, 1) { precondition(ws[i - 1] < ws[i], "Strand: the word list must be strictly ascending") }
         let span = n == 0 ? 0 : hi - lo + 1
-        let tierOf = Strand.scratch(span, UInt8(0))               // by score; 0 = not asked yet
-        let slot = Strand.scratch(27 * span + 1, Int32(0))        // how many words per (letter, score), then where each run starts
-        let tier = Strand.scratch(n, of: UInt8.self)
-        let order = Strand.scratch(n, of: Int32.self)                  // word indices by (letter, score, list order)
+        let tierOf = Archipelago.scratch(span, UInt8(0))               // by score; 0 = not asked yet
+        let slot = Archipelago.scratch(27 * span + 1, Int32(0))        // how many words per (letter, score), then where each run starts
+        let tier = Archipelago.scratch(n, of: UInt8.self)
+        let order = Archipelago.scratch(n, of: Int32.self)                  // word indices by (letter, score, list order)
         defer { tierOf.deallocate(); slot.deallocate(); tier.deallocate(); order.deallocate() }
         for i in 0..<n {
             let k = score[i] - lo
@@ -98,11 +98,11 @@ final class Strand {
         // b = y - CY the centre of a pixel lies sqrt(2q + 0.5) from the island's, q = (a(a+1) + b(b+1)) / 2 a whole
         // number, so distance order is q order and the pixels are placed by counting, in pixel order within one q.
         var qMin = 0                                              // the least q outside the shore
-        while (Double(2 * qMin) + 0.5).squareRoot() < Strand.R0 { qMin += 1 }
+        while (Double(2 * qMin) + 0.5).squareRoot() < Archipelago.R0 { qMin += 1 }
         // a and -a-1 give one term, as do b and -b-1, so a quarter of the picture is counted for all four
         let aTop = max(W - 1 - CX, CX - 1), bTop = max(H - 1 - CY, CY - 1)
         let qTop = max(qMin, (aTop * (aTop + 1) + bTop * (bTop + 1)) >> 1)
-        let qStart = Strand.scratch(qTop + 1, Int32(0))           // how many pixels per q, then where each run starts
+        let qStart = Archipelago.scratch(qTop + 1, Int32(0))           // how many pixels per q, then where each run starts
         defer { qStart.deallocate() }
         for b in 0...bTop {
             let rows: Int32 = (b <= H - 1 - CY ? 1 : 0) + (b <= CY - 1 ? 1 : 0), rb = b * (b + 1)
@@ -117,11 +117,11 @@ final class Strand {
         // Each taken pixel's bearing is worked out as it is placed, and counted into one of 16,384 bearing bands.
         // The band number never decreases as the bearing grows (a product with a positive constant, cut to a whole
         // number), so every pixel of a lower band comes before every pixel of a higher one in bearing order.
-        let ring = Strand.scratch(take, of: Int32.self)           // pixel indices, nearest first
-        let bearing = Strand.scratch(take, of: Double.self)       // degrees clockwise from north, 0 ..< 360
-        let band = Strand.scratch(take, of: Int32.self)
+        let ring = Archipelago.scratch(take, of: Int32.self)           // pixel indices, nearest first
+        let bearing = Archipelago.scratch(take, of: Double.self)       // degrees clockwise from north, 0 ..< 360
+        let band = Archipelago.scratch(take, of: Int32.self)
         let bands = 1 << 14, perDegree = Double(bands) / 360
-        let bandSlice = Strand.scratch(bands + 1, Int32(0))       // pixels per band, then the band's slice
+        let bandSlice = Archipelago.scratch(bands + 1, Int32(0))       // pixels per band, then the band's slice
         defer { ring.deallocate(); bearing.deallocate(); band.deallocate(); bandSlice.deallocate() }
         for y in 0..<H {
             let rb = (y - CY) * (y - CY + 1)
@@ -191,8 +191,8 @@ final class Strand {
         // 4. Within a slice, the hardest words furthest out: the slice's pixels, nearest first, take its words in order.
         var pixel = [Int32](repeating: -1, count: n)
         var word = [Int32](repeating: -1, count: W * H)
-        let next = Strand.scratch(slices + 1, 0)                  // the next word of each slice, as a place in `order`
-        let first = Strand.scratch(slices + 1, Double.infinity), last = Strand.scratch(slices + 1, -Double.infinity)
+        let next = Archipelago.scratch(slices + 1, 0)                  // the next word of each slice, as a place in `order`
+        let first = Archipelago.scratch(slices + 1, Double.infinity), last = Archipelago.scratch(slices + 1, -Double.infinity)
         defer { next.deallocate(); first.deallocate(); last.deallocate() }
         for t in 0..<slices { next[t] = letterStart[sliceLetter[t]] }
         pixel.withUnsafeMutableBufferPointer { pixel in
@@ -220,7 +220,7 @@ final class Strand {
 
     func tier(_ i: Int) -> Int { return Int(tiers[i]) }
     /// Where `word` is in the list: a search of the strictly ascending list. The list is ASCII, so the answer is the
-    /// one a dictionary keyed by the words gives for any `word`, accented or not (checked in Linux/equiv/equiv_strand.swift).
+    /// one a dictionary keyed by the words gives for any `word`, accented or not (checked in Linux/equiv/equiv_archipelago.swift).
     func index(of word: String) -> Int? {
         var lo = 0, hi = words.count                              // the first place whose word comes after `word` is in lo...hi
         while lo < hi {
@@ -229,7 +229,7 @@ final class Strand {
         }
         return lo > 0 && words[lo - 1] == word ? lo - 1 : nil
     }
-    func position(_ i: Int) -> (Int, Int) { let p = Int(pixelOf[i]); return (p % Strand.W, p / Strand.W) }
+    func position(_ i: Int) -> (Int, Int) { let p = Int(pixelOf[i]); return (p % Archipelago.W, p / Archipelago.W) }
 
     /// The grain at, or nearest to, a point on the strand.
     func grain(nearX x: Int, y: Int) -> Int? {
@@ -238,8 +238,8 @@ final class Strand {
         for dy in -9...9 {
             for dx in -9...9 {
                 let px = x + dx, py = y + dy
-                if px < 0 || py < 0 || px >= Strand.W || py >= Strand.H { continue }
-                let wi = wordAt[py * Strand.W + px]
+                if px < 0 || py < 0 || px >= Archipelago.W || py >= Archipelago.H { continue }
+                let wi = wordAt[py * Archipelago.W + px]
                 if wi < 0 { continue }
                 let d = dx * dx + dy * dy
                 if d < bd { bd = d; best = Int(wi) }
@@ -253,9 +253,9 @@ final class Strand {
     private static let sand = RGB(0xead9a6)
 
     private func colour(_ i: Int, kept: Bool) -> RGB {
-        let t = Int(tiers[i]), base = Strand.water[t]
+        let t = Int(tiers[i]), base = Archipelago.water[t]
         if !kept { return base }
-        let k = Strand.sunk[t], s = Strand.sand
+        let k = Archipelago.sunk[t], s = Archipelago.sand
         return RGB(Int(Double(s.r) * (1 - k) + Double(base.r) * k), Int(Double(s.g) * (1 - k) + Double(base.g) * k), Int(Double(s.b) * (1 - k) + Double(base.b) * k))
     }
 
@@ -266,7 +266,7 @@ final class Strand {
 
     /// The whole strand as an image.
     func render(kept: Set<String>) -> Canvas {
-        let W = Strand.W, H = Strand.H
+        let W = Archipelago.W, H = Archipelago.H
         // `Canvas(clear:)` only allocates and zeroes; every pixel is written below, straight into the buffer
         let cv = Canvas(clear: W, H)
         cv.alpha = false
@@ -275,10 +275,10 @@ final class Strand {
             guard let i = index(of: w), pixelOf[i] >= 0 else { continue }
             mine.append((Int(pixelOf[i]), colour(i, kept: true)))
         }
-        let water = Strand.water.map { Strand.pixelWord($0.r, $0.g, $0.b) }
+        let water = Archipelago.water.map { Archipelago.pixelWord($0.r, $0.g, $0.b) }
         // the same bytes seen two ways: `raw` byte by byte, `px` a whole pixel at a time (rebound only inside the closure)
         cv.px.withUnsafeMutableBufferPointer { bytes in let raw = UnsafeMutableRawBufferPointer(bytes); bytes.withMemoryRebound(to: UInt32.self) { px in
-            px.initialize(repeating: Strand.pixelWord(0x3a, 0x59, 0x67))
+            px.initialize(repeating: Archipelago.pixelWord(0x3a, 0x59, 0x67))
             pixelOf.withUnsafeBufferPointer { pixelOf in
                 tiers.withUnsafeBufferPointer { tiers in
                     water.withUnsafeBufferPointer { water in
@@ -296,12 +296,12 @@ final class Strand {
                     raw[at + 2] = UInt8((Int(raw[at + 2]) * 3 + Int(c.b) * 2) / 5)
                 }
             }
-            for (p, c) in mine { px[p] = Strand.pixelWord(c.r, c.g, c.b) }
+            for (p, c) in mine { px[p] = Archipelago.pixelWord(c.r, c.g, c.b) }
             // the home island
-            let cx = Strand.CX, cy = Strand.CY, r0 = Int(Strand.R0)
+            let cx = Archipelago.CX, cy = Archipelago.CY, r0 = Int(Archipelago.R0)
             func disc(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RGB) {
                 let mx = Double(x0 + x1) / 2, my = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2 + 0.5, ry = Double(y1 - y0) / 2 + 0.5
-                let word = Strand.pixelWord(c.r, c.g, c.b)
+                let word = Archipelago.pixelWord(c.r, c.g, c.b)
                 for y in max(0, y0)...min(H - 1, y1) { for x in max(0, x0)...min(W - 1, x1) {
                     let dx = (Double(x) - mx) / rx, dy = (Double(y) - my) / ry
                     if dx * dx + dy * dy <= 1 { px[y * W + x] = word }
@@ -313,7 +313,7 @@ final class Strand {
             disc(cx - 8, cy + 3, cx + 9, cy + 10, RGB(89, 103, 119))
         } }
         // and its light
-        let cx = Strand.CX, cy = Strand.CY
+        let cx = Archipelago.CX, cy = Archipelago.CY
         for j in 0..<20 {
             let hw = 4 - j / 8
             let col = (j / 5) % 2 == 1 ? RGB(184, 64, 47) : RGB(239, 230, 204)
@@ -336,8 +336,8 @@ final class Strand {
         // A column shows one source column (or none), plain or darkened, whatever the row. Neighbouring columns that
         // show the same source column form a run; a source row is read once per run into `shown`: slot 0 the sea,
         // then each run's pixel plain, then each run's pixel darkened. A row is then one lookup per pixel.
-        let plainSlot = Strand.scratch(w, Int32(0)), ruledSlot = Strand.scratch(w, Int32(0))    // per column: slot on a plain row, on a ruled row
-        let runSource = Strand.scratch(w, of: Int.self)                                         // per run: byte offset of its source column
+        let plainSlot = Archipelago.scratch(w, Int32(0)), ruledSlot = Archipelago.scratch(w, Int32(0))    // per column: slot on a plain row, on a ruled row
+        let runSource = Archipelago.scratch(w, of: Int.self)                                         // per run: byte offset of its source column
         defer { plainSlot.deallocate(); ruledSlot.deallocate(); runSource.deallocate() }
         var runs = 0, lastIx = -1
         for x in 0..<w {
@@ -352,8 +352,8 @@ final class Strand {
             ruledSlot[x] += Int32(runs)
             if ruled && (fx - fx.rounded(.down)) * zoom < 1 { plainSlot[x] += Int32(runs) }
         }
-        let sea = Strand.pixelWord(0x3a, 0x59, 0x67)
-        let shown = Strand.scratch(1 + 2 * runs, sea)
+        let sea = Archipelago.pixelWord(0x3a, 0x59, 0x67)
+        let shown = Archipelago.scratch(1 + 2 * runs, sea)
         defer { shown.deallocate() }
         out.px.withUnsafeMutableBufferPointer { bytes in bytes.withMemoryRebound(to: UInt32.self) { px in     // whole pixels, rebound only inside the closure
             cv.px.withUnsafeBytes { src in
@@ -374,8 +374,8 @@ final class Strand {
                         let line = iy * cv.w * 4
                         for r in 0..<runs {
                             let i = line + runSource[r]
-                            shown[1 + r] = Strand.pixelWord(src[i], src[i + 1], src[i + 2])
-                            if ruled { shown[1 + runs + r] = Strand.pixelWord(UInt8(Int(src[i]) * 9 / 10), UInt8(Int(src[i + 1]) * 9 / 10), UInt8(Int(src[i + 2]) * 9 / 10)) }
+                            shown[1 + r] = Archipelago.pixelWord(src[i], src[i + 1], src[i + 2])
+                            if ruled { shown[1 + runs + r] = Archipelago.pixelWord(UInt8(Int(src[i]) * 9 / 10), UInt8(Int(src[i + 1]) * 9 / 10), UInt8(Int(src[i + 2]) * 9 / 10)) }
                         }
                     }
                     let slot = rowEdge ? ruledSlot : plainSlot
