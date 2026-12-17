@@ -26,7 +26,8 @@ final class Canvas {
         let word = (UInt32(fill.r) | (UInt32(fill.g) << 8) | (UInt32(fill.b) << 16) | 0xff00_0000).littleEndian
         let n = w * h
         px = [UInt8](unsafeUninitializedCapacity: n * 4) { buf, count in
-            if n > 0 { UnsafeMutableRawPointer(buf.baseAddress!).initializeMemory(as: UInt32.self, repeating: word, count: n) }
+            // a buffer of n * 4 > 0 bytes has an address, so the second test never fails when the first holds
+            if n > 0, let base = buf.baseAddress { UnsafeMutableRawPointer(base).initializeMemory(as: UInt32.self, repeating: word, count: n) }
             count = n * 4
         }
     }
@@ -40,9 +41,14 @@ final class Canvas {
         let i = (y * w + x) * 4
         return RGB(Int(px[i]), Int(px[i + 1]), Int(px[i + 2]))
     }
-    func rect(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ c: RGB) {
+    /// The part of the block rw x rh at (x, y) that lies in the picture, as columns x0..<x1 and rows y0..<y1; nil when none does.
+    @inline(__always) func clip(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int) -> (x0: Int, y0: Int, x1: Int, y1: Int)? {
         let x0 = max(0, x), y0 = max(0, y), x1 = min(w, x + rw), y1 = min(h, y + rh)
-        if x1 <= x0 || y1 <= y0 { return }
+        if x1 <= x0 || y1 <= y0 { return nil }
+        return (x0, y0, x1, y1)
+    }
+    func rect(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ c: RGB) {
+        guard let (x0, y0, x1, y1) = clip(x, y, rw, rh) else { return }
         let word = (UInt32(c.r) | (UInt32(c.g) << 8) | (UInt32(c.b) << 16) | 0xff00_0000).littleEndian
         let w = self.w
         px.withUnsafeMutableBytes { raw in
@@ -54,8 +60,7 @@ final class Canvas {
     }
     /// Darken a block (shadows).
     func mult(_ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ k: (Double, Double, Double) = (0.78, 0.82, 0.88)) {
-        let x0 = max(0, x), y0 = max(0, y), x1 = min(w, x + rw), y1 = min(h, y + rh)
-        if x1 <= x0 || y1 <= y0 { return }
+        guard let (x0, y0, x1, y1) = clip(x, y, rw, rh) else { return }
         let w = self.w
         // A channel has 256 values. For a large block the product is worked out once for each value and looked up after that.
         // Only when every factor is in 0...1: then no value can leave 0...255, so working out all 256 cannot stop on a value
@@ -91,7 +96,7 @@ final class Canvas {
             if e2 <= dx { err += dx; y += sy }
         }
     }
-    func polygon(_ pts: [(Int, Int)], fill: RGB, outline: RGB? = nil) {
+    func polygon(_ pts: [(Int, Int)], fill: RGB) {
         guard pts.count >= 3 else { return }
         var minY = Int.max, maxY = Int.min
         for p in pts { minY = min(minY, p.1); maxY = max(maxY, p.1) }
@@ -115,13 +120,6 @@ final class Canvas {
                 i += 2
             }
         }
-        let edge = outline ?? fill
-        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, edge) }
-    }
-    func ring(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RGB) {
-        // small ellipse outline in a box
-        let cx = Double(x0 + x1) / 2, cy = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2, ry = Double(y1 - y0) / 2
-        var a = 0.0
-        while a < 6.2832 { set(Int((cx + rx * cos(a)).rounded()), Int((cy + ry * sin(a)).rounded()), c); a += 0.2 }
+        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, fill) }
     }
 }

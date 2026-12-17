@@ -7,7 +7,6 @@ struct Cell: Hashable {
     var c: Int
     var r: Int
     init(_ c: Int, _ r: Int) { self.c = c; self.r = r }
-    var key: Int { return r * 64 + c }
 }
 
 let fourWays: [(Int, Int)] = [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -67,7 +66,8 @@ struct Island {
 /// answers what comparing the characters answered.
 func asciiCode(_ ch: Character) -> UInt8 {
     let u = ch.utf8
-    return u.count == 1 ? u.first! : 0
+    if u.count == 1, let byte = u.first { return byte }      // one byte, so there is a first
+    return 0
 }
 
 private func smooth(_ t: Double) -> Double { return t * t * (3 - 2 * t) }

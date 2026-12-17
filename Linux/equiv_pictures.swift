@@ -8,6 +8,12 @@ import Foundation
 // refPaintMasses, refLightIsland, refRenderIsland, refRenderThumb, refRenderDesk, refRenderChart. It shares with Core only the
 // island itself (Island, generateIsland) and the constants TILE, MAP_X0, MAP_W, MAP_H, COLS, ROWS.
 // The second half paints islands with both and compares the pictures byte for byte.
+// Changed since the copy (quality package Q3), each only because the same thing was deleted from Core and listed here:
+//   - Core's `distanceField` had no caller left in Core and is gone; the check runs Core's box passes over the whole field
+//     itself and compares that with refDistanceField. The parts are painted through TileCodes(isl): the Island-taking forms are gone.
+//   - RefCanvas.polygon has no `outline` parameter (Canvas.polygon's was never passed in Core or iOS; only this check passed it).
+//   - RefCanvas.ring is gone, with the one line here that compared it (Canvas.ring had no caller in Core or iOS).
+//   - refRenderIsland has no `night` parameter and no night branch (no caller in Core ever passed it; the night comparison went too).
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Reference: Core/Canvas.swift at 185c34a
@@ -80,7 +86,7 @@ final class RefCanvas {
             if e2 <= dx { err += dx; y += sy }
         }
     }
-    func polygon(_ pts: [(Int, Int)], fill: RefRGB, outline: RefRGB? = nil) {
+    func polygon(_ pts: [(Int, Int)], fill: RefRGB) {
         guard pts.count >= 3 else { return }
         var minY = Int.max, maxY = Int.min
         for p in pts { minY = min(minY, p.1); maxY = max(maxY, p.1) }
@@ -104,14 +110,7 @@ final class RefCanvas {
                 i += 2
             }
         }
-        let edge = outline ?? fill
-        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, edge) }
-    }
-    func ring(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ c: RefRGB) {
-        // small ellipse outline in a box
-        let cx = Double(x0 + x1) / 2, cy = Double(y0 + y1) / 2, rx = Double(x1 - x0) / 2, ry = Double(y1 - y0) / 2
-        var a = 0.0
-        while a < 6.2832 { set(Int((cx + rx * cos(a)).rounded()), Int((cy + ry * sin(a)).rounded()), c); a += 0.2 }
+        for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; line(a.0, a.1, b.0, b.1, fill) }
     }
 }
 
@@ -394,7 +393,7 @@ enum RefPal {
 }
 
 /// Draws the island terrain as pixel art into a MAP_W x MAP_H buffer. Stones and gaps are drawn over it by the UI.
-func refRenderIsland(_ isl: Island, night: Bool = false) -> RefCanvas {
+func refRenderIsland(_ isl: Island) -> RefCanvas {
     let T = TILE
     let cv = RefCanvas(MAP_W, MAP_H, fill: RefPal.sea)
     func at(_ c: Int, _ r: Int) -> Character { return isl.at(c, r) }
@@ -477,9 +476,7 @@ func refRenderIsland(_ isl: Island, night: Bool = false) -> RefCanvas {
             cv.rect(lx + ln - 2, y + ly + 1, 2, 2, RefPal.cream); cv.set(lx + 5 + i * 2, y + ly + 2, RefPal.wdD)
         }
     } }
-    // by night the same island under a thin moon: everything keeps its place and loses its warmth
-    if night { cv.mult(0, 0, MAP_W, MAP_H, (0.40, 0.50, 0.76)) }
-    let paperC = night ? RefRGB(0xb9c6cc) : RefPal.paper, paperFar = night ? RefRGB(0xa9b8c0) : RefRGB(0xe2dac4), ghostC = night ? RefRGB(0xa3b2ba) : RefPal.ghost
+    let paperC = RefPal.paper, paperFar = RefRGB(0xe2dac4), ghostC = RefPal.ghost
     // the blank on whichever sides this island has it
     for r in 0..<ROWS {
         for c in 0..<COLS where at(c, r) == "X" {
@@ -671,6 +668,113 @@ private func picHash(_ px: [UInt8]) -> (UInt64, UInt64) {
 ///       picture, for words FROM..<TO of the sorted list; run again, it goes on after the lines the file already has
 ///       (the `ref` file can be written once by any build of this file: the reference half never changes)
 ///   build/core_test equiv_pictures tiles        420 islands that differ from all-land in one tile: every one must change the picture
+/// What the clipping lines that `Canvas.rect` and `Canvas.mult` each carried (and RefCanvas.rect and RefCanvas.mult still
+/// carry) work out, written one axis at a time: the columns and rows of a block that lie in a w x h picture, nil when none do.
+private func refClip(_ w: Int, _ h: Int, _ x: Int, _ y: Int, _ rw: Int, _ rh: Int) -> (Int, Int, Int, Int)? {
+    func span(_ size: Int, _ at: Int, _ length: Int) -> (Int, Int)? { let lo = max(0, at), hi = min(size, at + length); return hi <= lo ? nil : (lo, hi) }
+    guard let xs = span(w, x, rw), let ys = span(h, y, rh) else { return nil }
+    return (xs.0, ys.0, xs.1, ys.1)
+}
+
+/// `build/core_test equiv_pictures clip [FILE]`: the merged clipping against the plain lines.
+///   1. Every block on small pictures: `Canvas.clip` against refClip, and what `rect` and `mult` store against RefCanvas
+///      (whose rect and mult still carry the plain lines), byte for byte after every call.
+///   2. Blocks of 1024 pixels and more on a larger picture, where `mult` takes its tabled path.
+///   3. With FILE: one block a line, `w h x y rw rh`, `Canvas.clip` against refClip. The file is the list of distinct blocks the
+///      identity and equivalence checks ask for. It is recorded by a scratch build, never by Core as committed:
+///        cp -r Core Linux tools golden Resources build.sh /tmp/rec/ ; cd /tmp/rec
+///        in Core/Canvas.swift, first line of clip's body:   clipRecord(w, h, x, y, rw, rh)
+///        new file Linux/cliprec.swift:
+///          import Foundation
+///          private struct Block: Hashable { var a: Int32, b: Int32, c: Int32, d: Int32, e: Int32, f: Int32 }
+///          private var seen = Set<Block>(), armed = false
+///          func clipRecord(_ w: Int, _ h: Int, _ x: Int, _ y: Int, _ rw: Int, _ rh: Int) {
+///              if !armed { armed = true; atexit {
+///                  let dir = ProcessInfo.processInfo.environment["CLIP_DIR"] ?? "/tmp"
+///                  let text = seen.map { "\($0.a) \($0.b) \($0.c) \($0.d) \($0.e) \($0.f)\n" }.joined()
+///                  try? text.write(toFile: "\(dir)/clip.\(getpid())", atomically: true, encoding: .utf8) } }
+///              seen.insert(Block(a: Int32(w), b: Int32(h), c: Int32(x), d: Int32(y), e: Int32(rw), f: Int32(rh)))
+///          }
+///        tools/build-linux.sh build/rec, then with CLIP_DIR set: BIN=build/rec tools/golden.sh check, and build/rec with
+///        equiv_pictures (PICS_PER_TIER=6), equiv_strand, equiv_words, equiv_engine; sort -u the clip.* files into FILE.
+private func equivClip(_ file: String?) {
+    let blocks = clipBlocks()
+    let recorded = file.map { clipRecorded($0) } ?? (cases: 0, different: 0)
+    // control: a clip that is one column short must be seen
+    var control = 0, controlSeen = 0
+    for x in -3...10 { for rw in -2...12 {
+        control += 1
+        var r = refClip(7, 7, x, 0, rw, 3)
+        if let c = r { r = c.2 - 1 <= c.0 ? nil : (c.0, c.1, c.2 - 1, c.3) }
+        if !sameClip(Canvas(clear: 7, 7).clip(x, 0, rw, 3), r) { controlSeen += 1 }
+    } }
+    print("control (reference one column short, must differ wherever the block is in the picture): cases \(control), seen to differ \(controlSeen)")
+    let different = blocks.different + recorded.different
+    print("equiv_pictures clip: cases \(blocks.cases + recorded.cases), different \(different)")
+    if different != 0 || controlSeen == 0 { exit(1) }
+}
+private func sameClip(_ a: (x0: Int, y0: Int, x1: Int, y1: Int)?, _ b: (Int, Int, Int, Int)?) -> Bool {
+    guard let a = a, let b = b else { return a == nil && b == nil }
+    return a.x0 == b.0 && a.y0 == b.1 && a.x1 == b.2 && a.y1 == b.3
+}
+/// Parts 1 and 2: every block near small pictures, then large blocks on a 40 x 31 picture.
+private func clipBlocks() -> (cases: Int, different: Int) {
+    /// One block on both pictures: the clip itself, then rect, the usual shadow and another darkening, the bytes compared after each.
+    func block(_ a: RefCanvas, _ b: Canvas, _ x: Int, _ y: Int, _ rw: Int, _ rh: Int, _ n: Int) -> Int {
+        var d = 0
+        let hex = UInt32(truncatingIfNeeded: n &* 2654435761) & 0xffffff
+        if !sameClip(b.clip(x, y, rw, rh), refClip(b.w, b.h, x, y, rw, rh)) { d += 1 }
+        a.rect(x, y, rw, rh, RefRGB(hex)); b.rect(x, y, rw, rh, RGB(hex))
+        if a.px != b.px { d += 1 }
+        a.mult(x, y, rw, rh); b.mult(x, y, rw, rh)
+        if a.px != b.px { d += 1 }
+        let k = (Double(n % 11) / 10, Double(n % 7) / 6, Double(n % 5) / 4)
+        a.mult(x, y, rw, rh, k); b.mult(x, y, rw, rh, k)
+        if a.px != b.px { d += 1 }
+        return d
+    }
+    // 1. every block that starts up to 3 outside a small picture and reaches up to 5 past it, empty and negative sizes included
+    var small = 0, smallDifferent = 0
+    for (w, h) in [(1, 1), (2, 3), (5, 4), (7, 7)] {
+        let a = RefCanvas(w, h, fill: RefRGB(0x55797d)), b = Canvas(w, h, fill: RGB(0x55797d))
+        var n = 0
+        for x in -3...(w + 3) { for y in -3...(h + 3) { for rw in -2...(w + 5) { for rh in -2...(h + 5) {
+            n += 1; small += 4; smallDifferent += block(a, b, x, y, rw, rh, n)
+        } } } }
+    }
+    print("clip, rect, mult on small pictures, every block: cases \(small), different \(smallDifferent)")
+    // 2. large blocks (the tabled path of mult needs 1024 pixels and factors in 0...1)
+    var large = 0, largeDifferent = 0, tabled = 0, n = 0
+    let a = RefCanvas(40, 31, fill: RefRGB(0xc7b584)), b = Canvas(40, 31, fill: RGB(0xc7b584))
+    for x in -2...3 { for y in -2...3 { for rw in 30...44 { for rh in 26...35 {
+        n += 1; large += 4; largeDifferent += block(a, b, x, y, rw, rh, n)
+        if let c = refClip(40, 31, x, y, rw, rh), (c.2 - c.0) * (c.3 - c.1) >= 1024 { tabled += 1 }
+    } } } }
+    print("clip, rect, mult on a 40 x 31 picture, large blocks: cases \(large), different \(largeDifferent) (\(tabled) of 1024 pixels or more)")
+    return (small + large, smallDifferent + largeDifferent)
+}
+/// Part 3: `Canvas.clip` against refClip for every recorded block, one `w h x y rw rh` a line.
+/// A line that cannot be read counts as different.
+private func clipRecorded(_ file: String) -> (cases: Int, different: Int) {
+    guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { print("cannot read \(file)"); exit(1) }
+    var recorded = 0, different = 0, bad = 0, outside = 0
+    var canvases: [String: Canvas] = [:]
+    for line in text.split(separator: "\n") {
+        let v = line.split(separator: " ").compactMap { Int($0) }
+        if v.count != 6 || v[0] < 0 || v[1] < 0 { bad += 1; continue }
+        let key = "\(v[0]) x \(v[1])"
+        let cv = canvases[key] ?? Canvas(clear: v[0], v[1])
+        canvases[key] = cv
+        recorded += 1
+        let r = refClip(v[0], v[1], v[2], v[3], v[4], v[5])
+        if r == nil { outside += 1 }
+        if !sameClip(cv.clip(v[2], v[3], v[4], v[5]), r) { different += 1 }
+    }
+    print("clip on the recorded blocks of \(file): cases \(recorded), different \(different)",
+          "(\(canvases.count) picture sizes, \(outside) blocks wholly outside, \(bad) lines not read)")
+    return (recorded, different + bad)
+}
+
 func equivPictures(_ rest: [String]) {
     let lex = loadLex()
     let words = lex.entries.keys.sorted()
@@ -693,6 +797,7 @@ func equivPictures(_ rest: [String]) {
         print("equiv_pictures dump \(rest[1]): words \(from)..<\(to) of \(words.count) in \(rest[2])")
         return
     }
+    if rest.first == "clip" { equivClip(rest.count > 1 ? rest[1] : nil); return }
     if rest.first == "tiles" {
         // A count for the lower bound: on the all-land island, changing any one tile to sea changes the picture. So a painter
         // that leaves a tile unread paints two different islands alike: every one of the ROWS x COLS tiles has to be read.
@@ -748,22 +853,20 @@ func equivPictures(_ rest: [String]) {
     let madeUp = picMadeUpIslands()
     chosen += madeUp
 
-    var day = PicTally(), night = PicTally(), thumbs = PicTally(), decor = PicTally()
+    var day = PicTally(), thumbs = PicTally(), decor = PicTally()
     var parts = 0, partsDifferent = 0
     for (n, (name, isl)) in chosen.enumerated() {
         day.add("renderIsland \(name)", refRenderIsland(isl), renderIsland(isl))
-        // night for one island in four and for every fallback and made-up island (it is one more pass over the day picture)
-        if n % 4 == 0 || n >= fromWords { night.add("renderIsland night \(name)", refRenderIsland(isl, night: true), renderIsland(isl, night: true)) }
         thumbs.add("renderThumb 5 \(name)", refRenderThumb(isl, 5), renderThumb(isl, 5))
         if n % 4 == 0 || n >= fromWords { thumbs.add("renderThumb 3 \(name)", refRenderThumb(isl, 3), renderThumb(isl, 3)) }
         // the parts on their own, as exported: what they paint and what they return
         if n % 4 == 0 || n >= fromWords {
             let a = RefCanvas(MAP_W, MAP_H, fill: RefPal.sea), b = Canvas(MAP_W, MAP_H, fill: Pal.sea)
-            let ka = refPaintGround(a, isl), kb = paintGround(b, isl)
+            let ka = refPaintGround(a, isl), kb = paintGround(b, TileCodes(isl))
             parts += 2; if ka != kb { partsDifferent += 1 }; if a.px != b.px { partsDifferent += 1 }
-            let ra = refPaintMasses(a, isl), rb = paintMasses(b, isl)
+            let ra = refPaintMasses(a, isl), rb = paintMasses(b, TileCodes(isl))
             parts += 2; if ra != rb { partsDifferent += 1 }; if a.px != b.px { partsDifferent += 1 }
-            refLightIsland(a, isl, kind: ka, rock: ra); lightIsland(b, isl, kind: kb, rock: rb)
+            refLightIsland(a, isl, kind: ka, rock: ra); lightIsland(b, TileCodes(isl), kind: kb, rock: rb)
             parts += 1; if a.px != b.px { partsDifferent += 1 }
         }
     }
@@ -785,7 +888,11 @@ func equivPictures(_ rest: [String]) {
         for (w, h, one) in [(1, 1, 2), (1, 9, 3), (9, 1, 3), (37, 23, 2), (37, 23, 40), (120, 77, 500), (120, 77, 1), (64, 64, 100000)] {
             var inside = [Bool](repeating: false, count: w * h)
             for i in 0..<(w * h) { inside[i] = next(one) == 0 }
-            let a = refDistanceField(w, h, inside), b = distanceField(w, h, inside)
+            // Core's box passes over the whole field (what Core's `distanceField` did before it lost its last caller there)
+            let a = refDistanceField(w, h, inside)
+            var b = [Float](repeating: 9999, count: w * h)
+            for i in 0..<(w * h) where inside[i] { b[i] = 0 }
+            b.withUnsafeMutableBufferPointer { p in if let base = p.baseAddress { chamferPasses(base, w, h, x0: 0, x1: w, y0: 0, y1: h) } }
             small += a.count
             if a.count != b.count { smallDifferent += 1 } else { for i in 0..<a.count where a[i].bitPattern != b[i].bitPattern { smallDifferent += 1 } }
         }
@@ -800,18 +907,15 @@ func equivPictures(_ rest: [String]) {
             for _ in 0..<400 {
                 let x = next(w + 12) - 6, y = next(h + 12) - 6, rw = next(w + 8) - 2, rh = next(h + 8) - 2, hex = UInt32(next(1 << 24))
                 let k = (Double(next(130)) / 100, Double(next(130)) / 100, Double(next(100)) / 100)
-                switch next(7) {
+                switch next(6) {
                 case 0: a.set(x, y, RefRGB(hex)); b.set(x, y, RGB(hex)); ac.set(x, y, RefRGB(hex)); bc.set(x, y, RGB(hex))
                 case 1: a.rect(x, y, rw, rh, RefRGB(hex)); b.rect(x, y, rw, rh, RGB(hex)); ac.rect(x, y, rw, rh, RefRGB(hex)); bc.rect(x, y, rw, rh, RGB(hex))
                 case 2: a.mult(x, y, rw, rh, (k.0 * 0.7, k.1 * 0.7, k.2)); b.mult(x, y, rw, rh, (k.0 * 0.7, k.1 * 0.7, k.2))
                 case 3: a.mult(x, y, rw, rh); b.mult(x, y, rw, rh)
                 case 4: a.line(x, y, x + rw, y + rh, RefRGB(hex)); b.line(x, y, x + rw, y + rh, RGB(hex))
-                case 5: a.ring(x, y, x + rw, y + rh, RefRGB(hex)); b.ring(x, y, x + rw, y + rh, RGB(hex))
                 default:
                     let pts = [(x, y), (x + rw, y + 1), (x + next(9), y + rh), (x - 3, y + next(9))]
-                    let plain = next(2) == 0
-                    a.polygon(pts, fill: RefRGB(hex), outline: plain ? nil : RefRGB(hex ^ 0xffffff))
-                    b.polygon(pts, fill: RGB(hex), outline: plain ? nil : RGB(hex ^ 0xffffff))
+                    a.polygon(pts, fill: RefRGB(hex)); b.polygon(pts, fill: RGB(hex))
                 }
                 let gx = next(w + 4) - 2, gy = next(h + 4) - 2
                 small += 4
@@ -835,15 +939,14 @@ func equivPictures(_ rest: [String]) {
     let hashing = ProcessInfo.processInfo.environment["SWIFT_DETERMINISTIC_HASHING"] != nil ? "fixed (SWIFT_DETERMINISTIC_HASHING)" : "per-process"
     print("equiv_pictures: hash seed \(hashing); islands \(chosen.count): \(fromWords) from words (tiers 1...8: \(tierCount[1...8].map { String($0) }.joined(separator: " ")); fallbacks among them \(wordFallbacks)), 8 fallback grids, \(madeUp.count) made up")
     print("renderIsland day:   pictures \(day.pictures), bytes \(day.bytes), different \(day.different)")
-    print("renderIsland night: pictures \(night.pictures), bytes \(night.bytes), different \(night.different)")
     print("renderThumb (5, 3): pictures \(thumbs.pictures), bytes \(thumbs.bytes), different \(thumbs.different)")
     print("renderDesk, renderChart: pictures \(decor.pictures), bytes \(decor.bytes), different \(decor.different)")
     print("paintGround, paintMasses, lightIsland on their own (pictures and returned arrays): cases \(parts), different \(partsDifferent)")
     print("hash2, smoothNoise, distanceField, Canvas and RGB calls: cases \(small), different \(smallDifferent)")
     print("control (one bit changed, must differ): pictures \(control.pictures), different \(control.different)")
-    for t in [day, night, thumbs, decor] where t.different > 0 { print("  first:", t.firstDifference) }
-    let total = day.pictures + night.pictures + thumbs.pictures + decor.pictures, totalBytes = day.bytes + night.bytes + thumbs.bytes + decor.bytes
-    let totalDifferent = day.different + night.different + thumbs.different + decor.different
+    for t in [day, thumbs, decor] where t.different > 0 { print("  first:", t.firstDifference) }
+    let total = day.pictures + thumbs.pictures + decor.pictures, totalBytes = day.bytes + thumbs.bytes + decor.bytes
+    let totalDifferent = day.different + thumbs.different + decor.different
     print("equiv_pictures: pictures \(total), bytes \(totalBytes), pictures differing \(totalDifferent); other cases \(parts + small), different \(partsDifferent + smallDifferent)")
     check(totalDifferent == 0 && partsDifferent == 0 && smallDifferent == 0 && control.different == 1, "equiv_pictures")
 }
