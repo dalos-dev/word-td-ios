@@ -7,6 +7,9 @@ import Foundation
 // Reproduce it with:
 //   { git show 185c34a:Core/Game.swift | sed -n '25,121p;143,1042p'; git show 185c34a:Core/Island.swift | sed -n '22,345p'; } |
 //     sed -E 's/\bStone\b/RefStone/g; s/\bGap\b/RefGap/g; s/\bGame\b/RefGame/g; s/\bIsland\b/RefIsland/g; s/\bgenerateIsland\b/refGenerateIsland/g'
+// Package Q1 then deleted from that copy what it deleted from Core as dead, because only this check still named it:
+// RefStone.trait and fullTrait, RefGame.firstLoadAt, swapCost and bossKills (with its one increment), and the two
+// `report.grew += 1` (DawnReport.grew is gone). None of them was read by the engine, so the copy plays as it did.
 // The second part, from "The check" on, plays both engines side by side.
 
 // ---- reference engine: begin ----
@@ -55,9 +58,6 @@ final class RefStone {
     var nodes: [Cell] = []
     var harvests = 0
     var warcried = false
-    var trait: String { return sig?.text ?? (kinds[kind] ?? kinds["X"]!).trait }
-    /// The kind's trait plus every power, for the inspector.
-    var fullTrait: String { let p = powers.map { $0.short }; return p.isEmpty ? trait : (sig == nil ? (kinds[kind] ?? kinds["X"]!).trait + " · " : "") + p.joined(separator: ", ") }
 
     init(word: String, c: Int, r: Int, kind: Character, base: Int? = nil) {
         self.word = word; self.c = c; self.r = r; self.kind = kind
@@ -135,7 +135,6 @@ final class RefGame {
     var report = DawnReport()
     var terrainVersion = 0
     var wealthKills = 0
-    var bossKills = 0
     /// Line words standing now, longest first, for quests and for showing.
     var longestLine = 0
     /// Talents brought to this island.
@@ -267,8 +266,6 @@ final class RefGame {
     /// What was set down today, in order, so it can be moved or taken back.
     private var placedToday: [(RefStone, Bool)] = []
     private var firstLoad: [Cell: [String: Int]] = [:]
-    /// What the last placed harvester brought in at once (for the interface to announce).
-    func firstLoadAt(_ c: Cell) -> [String: Int] { return firstLoad[c] ?? [:] }
     /// The last stone placed today can be taken back, as long as nothing has been told to it.
     var undoWord: String? {
         guard phase == .day, let last = placedToday.last, last.0.tells.isEmpty, stoneAt[last.0.cell] === last.0 else { return nil }
@@ -551,7 +548,6 @@ final class RefGame {
         res["tar"]! -= hintCost; hintsUsed += 1
         return true
     }
-    let swapCost = 2
     /// New letters for the ones still in hand. Letters already spent on stones today are not given back:
     /// the swap replaces what is left, no more.
     func swapRack(keeping held: [Int] = []) -> Bool {
@@ -749,7 +745,7 @@ final class RefGame {
         func broke(_ g: RefGap) {
             if g.dead { return }
             g.dead = true; kills += 1; nightKills += 1; ev.append(.gapGone(cell: g.p))
-            if g.kind == 3 { bossKills += 1; ev.append(.bossGone(cell: g.p)) }
+            if g.kind == 3 { ev.append(.bossGone(cell: g.p)) }
             if g.kind == 5 {
                 for _ in 0..<2 { nextGap += 1; gaps.append(RefGap(id: nextGap, p: g.p, hp: max(1, g.maxhp * 2 / 5), atk: max(1, g.atk * 2 / 3), every: 1, kind: 2)) }
             }
@@ -978,8 +974,8 @@ final class RefGame {
     private func dawn() {
         finishReport()
         for s in stones {
-            if s.kind == "B" { let g = max(1, s.base / 8); s.grow += g; report.grew += 1 }
-            if s.has(.grow) { s.grow += s.syn(.evergreen) ? 4 : 2; report.grew += 1 }
+            if s.kind == "B" { let g = max(1, s.base / 8); s.grow += g }
+            if s.has(.grow) { s.grow += s.syn(.evergreen) ? 4 : 2 }
             s.stats()
             // a night's wear mostly stays: stones mend a tenth by themselves, far more beside something that feeds them
             if s.cursed { continue }
@@ -1381,8 +1377,6 @@ protocol EqStone: AnyObject {
     var nodes: [Cell] { get }
     var harvests: Int { get }
     var warcried: Bool { get }
-    var trait: String { get }
-    var fullTrait: String { get }
     var power: Int { get }
     func has(_ g: Signature) -> Bool
     func syn(_ y: Synergy) -> Bool
@@ -1445,7 +1439,6 @@ protocol EqGame: AnyObject {
     var report: DawnReport { get set }
     var terrainVersion: Int { get set }
     var wealthKills: Int { get set }
-    var bossKills: Int { get set }
     var longestLine: Int { get set }
     var perks: Set<String> { get set }
     var mastered: Set<String> { get set }
@@ -1476,7 +1469,6 @@ protocol EqGame: AnyObject {
     var undoWord: String? { get }
     var hintCost: Int { get }
     var bonusSwapLeft: Bool { get set }
-    var swapCost: Int { get }
     var canFight: Bool { get }
     func stayOn()
     func power(_ w: String) -> Int
@@ -1490,7 +1482,6 @@ protocol EqGame: AnyObject {
     func reroll() -> Bool
     func pickRelic(_ i: Int) -> Bool
     func addRelic(_ r: Relic)
-    func firstLoadAt(_ c: Cell) -> [String: Int]
     func canMove(_ cell: Cell) -> Bool
     func move(from: Cell, to: Cell) -> String?
     func bearingPreview(_ ch: Character, at cell: Cell, ignoring: Cell?) -> (word: String, bonus: Int)?
@@ -1627,13 +1618,13 @@ private func eqCore<E: EqGame>(_ g: E, _ o: inout EqRec) {
     o.i(eqPhase(g.phase)); o.i(g.night); o.i(g.tick); o.i(g.rackSize); o.i(g.buildLimit); o.chars(g.rack); o.si(g.res)
     o.strs(g.freeStones); o.i(g.kills); o.b(g.freeSwap); o.i(g.letterBonus.count); for x in g.letterBonus { o.i(x) }
     let rep = g.report
-    o.i(rep.night); o.i(rep.kills); o.strs(rep.lost); o.si(rep.gained); o.i(rep.grew)
-    o.i(g.terrainVersion); o.i(g.wealthKills); o.i(g.bossKills); o.i(g.longestLine); o.strs(g.perks.sorted()); o.strs(g.mastered.sorted())
+    o.i(rep.night); o.i(rep.kills); o.strs(rep.lost); o.si(rep.gained)
+    o.i(g.terrainVersion); o.i(g.wealthKills); o.i(g.longestLine); o.strs(g.perks.sorted()); o.strs(g.mastered.sorted())
     o.b(g.endless); o.i(g.depleted); o.ci(g.nodeStock); o.ci(g.blockHP); o.i(g.score); o.b(g.bossTonight); o.si(g.nightGained)
     o.i(g.gapsToCome); o.strs(g.relics.map { $0.rawValue }); o.strs(g.relicOffer.map { $0.rawValue })
     o.i(g.rerolls); o.i(g.harvestBonus); o.i(g.rackBuys); o.i(g.harvestBuys); o.i(g.letterBuys); o.i(g.hintsUsed); o.i(g.rerollsToday)
     o.i(g.engraveCost); o.i(g.rackCost); o.i(g.harvestCost); o.i(g.draftCost); o.i(g.rerollCost); o.i(g.harvestAmount); o.i(g.hintCost)
-    o.os(g.undoWord); o.b(g.bonusSwapLeft); o.i(g.swapCost); o.b(g.canFight); o.i(Int(truncatingIfNeeded: g.rng.s))
+    o.os(g.undoWord); o.b(g.bonusSwapLeft); o.b(g.canFight); o.i(Int(truncatingIfNeeded: g.rng.s))
     o.mark("bearings")
     let be = g.bearings
     o.i(be.count); for x in be { o.s(x.word); o.cells(x.cells) }
@@ -1694,7 +1685,7 @@ private func eqHeavy<E: EqGame>(_ g: E, _ p: EqProbe, _ o: inout EqRec) {
     o.mark("per tile")
     for r in -1...ROWS { for c in -1...COLS {
         let cell = Cell(c, r)
-        o.i((g.canMove(cell) ? 1 : 0) + (g.inBearing(cell) ? 2 : 0)); o.si(g.firstLoadAt(cell))
+        o.i((g.canMove(cell) ? 1 : 0) + (g.inBearing(cell) ? 2 : 0))
     } }
     o.mark("queries")
     for (n, cell) in p.cells.enumerated() {
@@ -1710,7 +1701,7 @@ private func eqHeavy<E: EqGame>(_ g: E, _ p: EqProbe, _ o: inout EqRec) {
     o.i(E.price([8, 16, 32], g.letterBuys)); o.i(E.price([50, 100], g.rackBuys + 3))
     o.s(g.giftFor(p.telling, on: nil)?.rawValue ?? "-"); o.s(g.tellingEffect(p.telling, on: nil))
     for s in g.stones {
-        o.s(g.giftFor(p.telling, on: s)?.rawValue ?? "-"); o.s(g.tellingEffect(p.telling, on: s)); o.s(s.trait); o.s(s.fullTrait)
+        o.s(g.giftFor(p.telling, on: s)?.rawValue ?? "-"); o.s(g.tellingEffect(p.telling, on: s))
         var bits = 0
         for (i, q) in Signature.allCases.enumerated() where s.has(q) { bits |= 1 << i }
         o.i(bits)

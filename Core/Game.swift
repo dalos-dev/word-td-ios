@@ -3,7 +3,7 @@ import Foundation
 /// Waves on an island. The reference's own screens show levels of 10 and of 12 waves.
 let NIGHTS = 10
 // night tuning, as in the Python reference
-var HP_A = 3.4, HP_T = 0.35, HP_N = 0.65
+var HP_A = 3.4, HP_T = 0.35
 /// Each wave is tougher than the last by this factor, and hits harder by ATK_G: growth that compounds, so a defence has to compound too.
 var HP_G = 1.38, ATK_G = 1.15, HP_GT = 0.0, ATK_A = 2.0, ATK_T = 0.25
 /// How hard each difficulty presses, in the reference's own proportions (Normal 0.07 up to Void 3).
@@ -13,7 +13,6 @@ func spawnGap(_ night: Int) -> Int { return night >= 3 ? 2 : 3 }
 let CNT_A = 0.10, CNT_N = 0.18
 /// Gap health multiplier, raised when stones gained real range so nights stay as hard as before.
 var GAP_HP = 3.6
-var ATK_DIV = 6
 let BAG: [Character] = Array("eeeeeeeeeeeeaaaaaaaaaiiiiiiiioooooooonnnnnnrrrrrrttttttsssssllllddddgggmmhhccbbppyyffuuuuwvkjxqz")
 
 func pyRound(_ x: Double) -> Int { return Int(x.rounded(.toNearestOrEven)) }
@@ -79,9 +78,6 @@ final class Stone {
     var nodes: [Cell] = []
     var harvests = 0
     var warcried = false
-    var trait: String { return sig?.text ?? (kinds[kind] ?? kinds["X"]!).trait }
-    /// The kind's trait plus every power, for the inspector.
-    var fullTrait: String { let p = powers.map { $0.short }; return p.isEmpty ? trait : (sig == nil ? (kinds[kind] ?? kinds["X"]!).trait + " · " : "") + p.joined(separator: ", ") }
 
     init(word: String, c: Int, r: Int, kind: Character, base: Int? = nil) {
         self.word = word; self.c = c; self.r = r; self.kind = kind
@@ -90,7 +86,7 @@ final class Stone {
         var code: UInt8 = 0
         for u in "HBWNSKTRDX".utf8 where kind == Character(UnicodeScalar(u)) { code = u }
         kindCode = code
-        info = kinds[kind] ?? kinds["X"]!
+        info = kinds[kind] ?? kinds["X"]!       // `kinds` is a constant table that has the kind "X" (Words.swift)
         powerBits = Stone.bits(sig, [])
         stats()
         hp = maxhp
@@ -199,7 +195,6 @@ struct DawnReport {
     var kills = 0
     var lost: [String] = []
     var gained: [String: Int] = [:]
-    var grew = 0
 }
 
 /// What one beat carries from step to step. A value handed on `inout`, so nothing in it is a class property; the game
@@ -261,6 +256,7 @@ final class Game {
     var buildLimit = 20
     var rack: [Character] = []
     /// The keeper lands with enough for one or two first choices; the rest has to be harvested.
+    /// Always holds these three keys (nothing removes one, and `restore` writes these three only), so `default: 0` is never used.
     var res: [String: Int] = ["tar": 0, "salt": 0, "glass": 0]
     var blockHP: [Cell: Int] = [:]
     var freeStones: [String]
@@ -273,7 +269,6 @@ final class Game {
     var report = DawnReport()
     var terrainVersion = 0
     var wealthKills = 0
-    var bossKills = 0
     /// Line words standing now, longest first, for quests and for showing.
     var longestLine = 0
     /// Talents brought to this island.
@@ -350,8 +345,8 @@ final class Game {
     func tierCost(_ ch: Character) -> Int? { return letterTier(ch) < 3 ? engraveCost : nil }
     /// Ink raises a letter a tier: Silver, Gold, then Diamond, each worth 3 more. It counts for words spelled from then on.
     func engrave(_ ch: Character) -> Bool {
-        guard phase == .day, let a = ch.asciiValue, a >= 97, a <= 122, let cost = tierCost(ch), res["tar"]! >= cost else { return false }
-        res["tar"]! -= cost; letterBuys += 1
+        guard phase == .day, let a = ch.asciiValue, a >= 97, a <= 122, let cost = tierCost(ch), res["tar", default: 0] >= cost else { return false }
+        res["tar", default: 0] -= cost; letterBuys += 1
         letterBonus[Int(a) - 97] += 3
         return true
     }
@@ -377,15 +372,15 @@ final class Game {
     }
     /// Timber: two more tiles on the rack.
     func buyRack() -> Bool {
-        guard phase == .day, rackSize < Game.maxRack, res["salt"]! >= rackCost else { return false }
-        res["salt"]! -= rackCost; rackBuys += 1; rackSize = min(Game.maxRack + (relics.contains(.almanac) ? 1 : 0), rackSize + 2)
+        guard phase == .day, rackSize < Game.maxRack, res["salt", default: 0] >= rackCost else { return false }
+        res["salt", default: 0] -= rackCost; rackBuys += 1; rackSize = min(Game.maxRack + (relics.contains(.almanac) ? 1 : 0), rackSize + 2)
         while rack.count < rackSize { rack.append(BAG[rng.int(BAG.count)]) }
         return true
     }
     /// Timber: every harvester brings in one more each time.
     func buyHarvest() -> Bool {
-        guard phase == .day, res["salt"]! >= harvestCost else { return false }
-        res["salt"]! -= harvestCost; harvestBuys += 1; harvestBonus += 1
+        guard phase == .day, res["salt", default: 0] >= harvestCost else { return false }
+        res["salt", default: 0] -= harvestCost; harvestBuys += 1; harvestBonus += 1
         return true
     }
     private func drawOffer() {
@@ -395,14 +390,14 @@ final class Game {
     }
     /// Shells: three curios are laid out, one to keep.
     func openDraft() -> Bool {
-        guard phase == .day, relicOffer.isEmpty, relics.count < Game.maxRelics, relics.count < Relic.allCases.count, res["glass"]! >= draftCost else { return false }
-        res["glass"]! -= draftCost
+        guard phase == .day, relicOffer.isEmpty, relics.count < Game.maxRelics, relics.count < Relic.allCases.count, res["glass", default: 0] >= draftCost else { return false }
+        res["glass", default: 0] -= draftCost
         drawOffer()
         return !relicOffer.isEmpty
     }
     func reroll() -> Bool {
-        guard phase == .day, !relicOffer.isEmpty, res["glass"]! >= rerollCost, Relic.allCases.count - relics.count > 3 else { return false }
-        res["glass"]! -= rerollCost; rerolls += 1; rerollsToday += 1
+        guard phase == .day, !relicOffer.isEmpty, res["glass", default: 0] >= rerollCost, Relic.allCases.count - relics.count > 3 else { return false }
+        res["glass", default: 0] -= rerollCost; rerolls += 1; rerollsToday += 1
         drawOffer()
         return true
     }
@@ -422,9 +417,6 @@ final class Game {
     }
     /// What was set down today, in order, so it can be moved or taken back.
     private var placedToday: [(Stone, Bool)] = []
-    private var firstLoad: [Cell: [String: Int]] = [:]
-    /// What the last placed harvester brought in at once (for the interface to announce).
-    func firstLoadAt(_ c: Cell) -> [String: Int] { return firstLoad[c] ?? [:] }
     /// The last stone placed today can be taken back, as long as nothing has been told to it.
     var undoWord: String? {
         guard phase == .day, let last = placedToday.last, last.0.tells.isEmpty, stoneOn(last.0.cell) === last.0 else { return nil }
@@ -473,7 +465,7 @@ final class Game {
                     let w = String(run[i..<j])
                     if lex.isWord(w) {
                         let b = power(w)
-                        if best == nil || b > best!.bonus { best = (w, b) }
+                        if best.map({ b > $0.bonus }) ?? true { best = (w, b) }
                     }
                     j += 1
                 }
@@ -494,11 +486,6 @@ final class Game {
     @discardableResult
     func undoPlace() -> String? {
         guard let w = undoWord, let last = placedToday.last else { return nil }
-        if let got = firstLoad[last.0.cell] {
-            for (k, v) in got where res[k]! < v { _ = k; return nil }        // already spent: the stone stays
-            for (k, v) in got { res[k]! -= v }
-            firstLoad[last.0.cell] = nil
-        }
         placedToday.removeLast()
         removeStone(last.0)
         if last.1 { freeStones.append(w) } else { rack.append(contentsOf: Array(w)) }
@@ -582,11 +569,6 @@ final class Game {
         stones.append(s); setStone(s, at: s.cell)
         placedToday.append((s, free))
         rebearing()
-        // a harvester brings in its first load the moment it is placed, so it starts paying back today
-        if s.yields > 0 && !free {
-            let got = gather(c: s.c, r: s.r, reach: s.reach, cap: s.yields)
-            _ = got
-        }
         return nil
     }
     @discardableResult
@@ -657,9 +639,9 @@ final class Game {
                 var cc = start.c, rr = start.r
                 while stoneOn(cc - dc, rr - dr) != nil { cc -= dc; rr -= dr }
                 var run: [Cell] = []
-                while stoneOn(cc, rr) != nil { run.append(Cell(cc, rr)); seen.insert(Cell(cc, rr)); cc += dc; rr += dr }
+                var letters: [Character] = []
+                while let s = stoneOn(cc, rr) { run.append(Cell(cc, rr)); letters.append(s.initial); seen.insert(Cell(cc, rr)); cc += dc; rr += dr }
                 if run.count < 3 { continue }
-                let letters = run.map { stoneOn($0)!.initial }
                 for i in 0..<run.count {
                     var j = i + 3
                     while j <= run.count {
@@ -706,11 +688,10 @@ final class Game {
     var bonusSwapLeft = false
     func payHint(free: Bool) -> Bool {
         if free { return true }
-        if res["tar"]! < hintCost { return false }
-        res["tar"]! -= hintCost; hintsUsed += 1
+        if res["tar", default: 0] < hintCost { return false }
+        res["tar", default: 0] -= hintCost; hintsUsed += 1
         return true
     }
-    let swapCost = 2
     /// New letters for the ones still in hand. Letters already spent on stones today are not given back:
     /// the swap replaces what is left, no more.
     func swapRack(keeping held: [Int] = []) -> Bool {
@@ -875,17 +856,18 @@ final class Game {
         for _ in 0..<200 {
             let here = steps(cur)
             if here <= 0 { break }
+            // the neighbour with the fewest steps to go (ties: the lesser column, then row); Int.max while there is none
             var bestD = Int.max
-            var bestP: Cell? = nil
+            var bestP = cur
             for (a, b) in fourWays {
                 let p = Cell(cur.c + a, cur.r + b)
                 let v = steps(p)
                 if v >= 0 {
-                    if v < bestD || (v == bestD && (p.c, p.r) < (bestP!.c, bestP!.r)) { bestD = v; bestP = p }
+                    if v < bestD || (v == bestD && (p.c, p.r) < (bestP.c, bestP.r)) { bestD = v; bestP = p }
                 }
             }
-            guard let nx = bestP, bestD < here else { break }
-            cur = nx; out.append(cur)
+            if bestD >= here { break }
+            cur = bestP; out.append(cur)
         }
         return out
     }
@@ -930,7 +912,7 @@ final class Game {
         let st = g.state
         if st.dead { return }
         g.state.dead = true; kills += 1; nightKills += 1; b.add(.gapGone(cell: st.p))
-        if g.kind == 3 { bossKills += 1; b.add(.bossGone(cell: st.p)) }
+        if g.kind == 3 { b.add(.bossGone(cell: st.p)) }
         if g.kind == 5 {
             for _ in 0..<2 { nextGap += 1; gaps.append(Gap(id: nextGap, p: st.p, hp: max(1, g.maxhp * 2 / 5), atk: max(1, g.atk * 2 / 3), every: 1, kind: 2)) }
         }
@@ -950,7 +932,7 @@ final class Game {
         if g.kind == 6 { d = max(1, d * 2 / 3) }
         let hp = st.hp - d
         g.state.hp = hp; src.dealt += d
-        if b.wreckersLuck && rng.int(100) < 7 { let k = ["tar", "salt", "glass"][rng.int(3)]; res[k]! += 1; nightGained[k, default: 0] += 1 }
+        if b.wreckersLuck && rng.int(100) < 7 { let k = ["tar", "salt", "glass"][rng.int(3)]; res[k, default: 0] += 1; nightGained[k, default: 0] += 1 }
         if bits & Signature.leech.bit != 0 && src.hp < src.maxhp { src.hp = min(src.maxhp, src.hp + max(1, bits & combo.frenzy == combo.frenzy ? d * 2 / 3 : d / 3)) }
         if hp <= 0 {
             broke(g, &b)
@@ -962,7 +944,7 @@ final class Game {
             }
             if bits & Signature.wealth.bit != 0 {
                 wealthKills += 1
-                if wealthKills % 3 == 0 { let k = ["tar", "salt", "glass"][(wealthKills / 3) % 3]; res[k]! += 1; nightGained[k, default: 0] += 1 }
+                if wealthKills % 3 == 0 { let k = ["tar", "salt", "glass"][(wealthKills / 3) % 3]; res[k, default: 0] += 1; nightGained[k, default: 0] += 1 }
             }
         }
     }
@@ -1036,7 +1018,7 @@ final class Game {
         let k = ch == UInt8(ascii: "o") ? "tar" : ch == UInt8(ascii: "s") ? "salt" : "glass"
         let left = nodeStock[cell] ?? Game.nodeSize
         let amt = min(left, harvestAmount * s.yields)
-        res[k]! += amt; nightGained[k, default: 0] += amt
+        res[k, default: 0] += amt; nightGained[k, default: 0] += amt
         nodeStock[cell] = left - amt
         let gone = left - amt <= 0
         if gone { island.g[cell.r][cell.c] = "."; depleted += 1; terrainVersion += 1; pendingField = true }
@@ -1229,17 +1211,18 @@ final class Game {
             }
             let here = c < 0 || r < 0 || c >= COLS || r >= ROWS ? -1 : dist[r * COLS + c]
             if here >= 0 {
+                // as in `route`: bestD is Int.max while no neighbour has a way
                 var bestD = Int.max
-                var bestP: Cell? = nil
+                var bc = c, br = r
                 for k in 0..<4 {
                     let nc = c + (k == 0 ? 1 : k == 1 ? -1 : 0), nr = r + (k == 2 ? 1 : k == 3 ? -1 : 0)
                     if nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS { continue }
                     let d = dist[nr * COLS + nc]
                     if d >= 0 {
-                        if d < bestD || (d == bestD && (nc, nr) < (bestP!.c, bestP!.r)) { bestD = d; bestP = Cell(nc, nr) }
+                        if d < bestD || (d == bestD && (nc, nr) < (bc, br)) { bestD = d; bc = nc; br = nr }
                     }
                 }
-                if let p = bestP, bestD < here { g.state.p = p }
+                if bestD < here { g.state.p = Cell(bc, br) }
                 continue
             }
             // no route: head straight for the nearest stone and unmake whatever is in the way
@@ -1283,8 +1266,8 @@ final class Game {
     private func dawn() {
         finishReport()
         for s in stones {
-            if s.kind == "B" { let g = max(1, s.base / 8); s.grow += g; report.grew += 1 }
-            if s.has(.grow) { s.grow += s.syn(.evergreen) ? 4 : 2; report.grew += 1 }
+            if s.kind == "B" { let g = max(1, s.base / 8); s.grow += g }
+            if s.has(.grow) { s.grow += s.syn(.evergreen) ? 4 : 2 }
             s.stats()
             // a night's wear mostly stays: stones mend a tenth by themselves, far more beside something that feeds them
             if s.cursed { continue }
