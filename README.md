@@ -27,8 +27,9 @@ tools/build-linux.sh          # host test binary -> build/core_test   (SWIFT_HOS
 ./build.sh                    # phone app -> build/Archipelingo.ipa   (TC, SDK); prints COMPILE FAILED on error
 ```
 
-The IPA is ad-hoc signed for sideloading. The bundle identifier is `us.dalostech.archipelingo` from build 0.28;
-builds up to 0.27 used `us.dalostech.unsaidshore`, so they install as a separate app with their own saved game.
+The IPA is ad-hoc signed for sideloading. From version 0.29 (build 29), the bundle identifier is
+`app.dalos.archipelingo`. It installs separately from prior test versions and does not automatically
+inherit their saved game.
 
 ## Check a change
 
