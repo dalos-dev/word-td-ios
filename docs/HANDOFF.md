@@ -111,9 +111,9 @@ need the identity check.
 
 ## 6. Decisions waiting for the owner
 
-Decided 2026-12-17: the bundle identifier is `us.dalostech.archipelingo` from build 0.28 (it was `us.dalostech.unsaidshore`
-through 0.27). iOS treats 0.28 as a different app from earlier builds: both can be installed, and the saved game does not carry
-over. The history is on GitHub at `dalos-dev/word-td-ios`, branch `main`, pushed the same day.
+Decided 2026-12-17: the bundle identifier is `app.dalos.archipelingo` from version 0.29 (build 29), using the
+`dalos.app` namespace. iOS treats it as a separate app from earlier test builds, so saved games do not carry over
+automatically. The history is on GitHub at `dalos-dev/word-td-ios`, branch `main`.
 
 - **Build flag `-enforce-exclusivity=unchecked`.** Measured to cut 9 to 42 % of instructions in places; it removes a run-time
   safety check. Not applied.
