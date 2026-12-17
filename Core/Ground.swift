@@ -19,7 +19,7 @@ private let bayer4: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 1
 
 /// Distance in pixels from every pixel to the nearest inside pixel, by two chamfer passes over the box x0..<x1, y0..<y1 of a
 /// w x h field `d` that already holds its starting values (0 inside, 9999 elsewhere). Over the whole field this is the plain
-/// distance field of the old painter (Linux/equiv_pictures.swift compares the two).
+/// distance field of the old painter (Linux/equiv/equiv_pictures.swift compares the two).
 /// Every pixel takes the least of its own value
 /// and each neighbour's value plus 1 (beside) or 1.4142 (diagonal): first the neighbours left and above, top row first, then the
 /// neighbours right and below, bottom row first. The least of a set of Floats (none NaN, none below 0) does not depend on the

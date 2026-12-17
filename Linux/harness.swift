@@ -216,7 +216,7 @@ func fuzz(_ rounds: Int) {
     let lex = loadLex()
     let t0 = Date()
     let store = MemStore()
-    // Gap C: fold every frame, cue and save into one hash. Printed only when asked (`fuzz N frames`), so the plain
+    // Erasure C: fold every frame, cue and save into one hash. Printed only when asked (`fuzz N frames`), so the plain
     // command prints what it always did.
     let fr = Frames()
     let seedSave: [String: Any] = ["unlocked": ["thimble", "lantern", "harbor", "shipwreck"], "loadout": ["thimble", "lantern"], "offerSeed": 3]
@@ -419,14 +419,14 @@ final class Tour {
     /// The next modifier to tell and the landmark to tell it to. The kinds take turns, so that all are seen: a plain one
     /// (it adds attack, health or range), one whose meaning is a power the landmark can take (a gift), and one that
     /// means what the landmark already means (kin). Once, a power that rides on hits is offered to a landmark with no attack.
-    func bestModifier() -> (String, Stone, String)? {
+    func bestModifier() -> (String, Landmark, String)? {
         let roomy = g.stones.filter { $0.tells.count < $0.slots }
         guard let target = roomy.max(by: { $0.atk != $1.atk ? $0.atk < $1.atk : ($0.c, $0.r) > ($1.c, $1.r) }) else { return nil }
         let can = modifiers.filter { g.canSpell($0) }
         func strongest(_ ws: [String]) -> String? { return ws.max(by: { g.power($0) != g.power($1) ? g.power($0) < g.power($1) : $0 > $1 }) }
-        var kin: (String, Stone, String)? = nil
+        var kin: (String, Landmark, String)? = nil
         for s in roomy where kin == nil && !s.kin { if let sig = s.sig, sig != .healer, let w = can.first(where: { powerOf($0) == sig }) { kin = (w, s, "kin") } }
-        var idle: (String, Stone, String)? = nil
+        var idle: (String, Landmark, String)? = nil
         if !seen.contains("modifier-told-no-attack"), let h = roomy.first(where: { $0.atk == 0 }), let w = can.first(where: { powerOf($0)?.needsAttack == true }) { idle = (w, h, "no-attack") }
         let gift = strongest(can.filter { g.giftFor($0, on: target) != nil }).map { ($0, target, "gift") }
         let plain = strongest(can.filter { powerOf($0) == nil }).map { ($0, target, "plain") }

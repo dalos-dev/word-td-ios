@@ -16,7 +16,7 @@ func need<T>(_ what: String, _ make: () throws -> T) -> T {
     do { return try make() } catch { print("FAIL: \(what): \(error)"); exit(1) }
 }
 /// The landmark a check has just set on a tile, or a stop that names the tile.
-func landmark(_ g: Game, _ c: Int, _ r: Int) -> Stone { return need(g.stone(c, r), "no landmark at \(c), \(r)") }
+func landmark(_ g: Game, _ c: Int, _ r: Int) -> Landmark { return need(g.stone(c, r), "no landmark at \(c), \(r)") }
 
 /// A plain bot: strongest words it can spell, set beside the routes gaps will take.
 func botDay(_ gm: Game, maxLen: Int = 9) {

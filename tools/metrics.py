@@ -85,7 +85,7 @@ def tokenise(src, f, line=1):
 
 
 def files(scope):
-    return sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, scope, '*.swift')))
+    return sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, scope, '**', '*.swift'), recursive=True))
 
 
 SRC = {f: open(os.path.join(ROOT, f), encoding='utf-8').read() for s in ('Core', 'Linux', 'iOS') for f in files(s)}

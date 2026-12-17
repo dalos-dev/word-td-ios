@@ -3,7 +3,7 @@ import Foundation
 // Equivalence check for package D (the rules engine: Core/Game.swift, Core/Island.swift).
 // The first part of this file is the engine as it stood at commit 185c34a, before the package changed it: Core/Game.swift
 // lines 25-121 and 143-1042 and Core/Island.swift lines 22-345, copied whole with five names changed and nothing else
-// (Stone -> RefStone, Gap -> RefGap, Game -> RefGame, Island -> RefIsland, generateIsland -> refGenerateIsland).
+// (Landmark -> RefStone, Erasure -> RefGap, Game -> RefGame, Island -> RefIsland, generateIsland -> refGenerateIsland; the two types were called Stone and Gap at that commit).
 // Reproduce it with:
 //   { git show 185c34a:Core/Game.swift | sed -n '25,121p;143,1042p'; git show 185c34a:Core/Island.swift | sed -n '22,345p'; } |
 //     sed -E 's/\bStone\b/RefStone/g; s/\bGap\b/RefGap/g; s/\bGame\b/RefGame/g; s/\bIsland\b/RefIsland/g; s/\bgenerateIsland\b/refGenerateIsland/g'
@@ -1519,8 +1519,8 @@ extension RefStone: EqStone {}
 extension RefGap: EqGap {}
 extension RefIsland: EqIsland {}
 extension RefGame: EqGame {}
-extension Stone: EqStone {}
-extension Gap: EqGap {}
+extension Landmark: EqStone {}
+extension Erasure: EqGap {}
 extension Island: EqIsland {}
 extension Game: EqGame {}
 

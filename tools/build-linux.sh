@@ -4,4 +4,4 @@ set -e
 cd "$(dirname "$0")/.."
 H=${SWIFT_HOST:-/home/claude/ios/tc/linux/host}
 mkdir -p build
-"$H/bin/swiftc" -O Core/*.swift Linux/*.swift -o "${1:-build/core_test}"
+"$H/bin/swiftc" -O Core/*.swift Linux/*.swift Linux/equiv/*.swift -o "${1:-build/core_test}"

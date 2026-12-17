@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 H=${SWIFT_HOST:-/home/claude/ios/tc/linux/host}
 if [ "$1" != report ] && [ "$1" != detail ]; then
   rm -rf build/cov; mkdir -p build/cov
-  "$H/bin/swiftc" -Onone -profile-generate -profile-coverage-mapping Core/*.swift Linux/*.swift -o build/core_cov 2>/dev/null
+  "$H/bin/swiftc" -Onone -profile-generate -profile-coverage-mapping Core/*.swift Linux/*.swift Linux/equiv/*.swift -o build/core_cov 2>/dev/null
   BIN=build/core_cov COV_DIR="$PWD/build/cov" tools/golden.sh check
   "$H/bin/llvm-profdata" merge -o build/cov/golden.profdata build/cov/*.profraw
   "$H/bin/llvm-cov" export build/core_cov -instr-profile=build/cov/golden.profdata > build/cov/export.json 2>/dev/null

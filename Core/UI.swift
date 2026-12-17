@@ -1225,7 +1225,7 @@ final class App {
         stroke(cx - r, cy - r, r * 2, r * 2, col, a, r: r, lw: lw)
     }
     /// The name under which a landmark's picture is kept. The picture is painted the first time it is asked for.
-    private func landmarkPicture(_ s: Stone, bearing: Bool) -> String {
+    private func landmarkPicture(_ s: Landmark, bearing: Bool) -> String {
         let combos = s.combos
         let key = stoneKey(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial)
         if images[key] == nil { images[key] = (renderStone(kind: s.kind, powers: s.powers, combos: combos, bearing: bearing, kin: s.kin, letter: s.initial), 1) }
@@ -1233,7 +1233,7 @@ final class App {
     }
     /// A stone drawn with its tile's top-left corner at (tx, ty). The picture is built from the stone's kind, its powers
     /// and its combos, so two stones look alike only if they are alike.
-    private func drawStoneAt(_ s: Stone, _ tx: Double, _ ty: Double, ghost: Bool = false, bearing: Bool = false) {
+    private func drawStoneAt(_ s: Landmark, _ tx: Double, _ ty: Double, ghost: Bool = false, bearing: Bool = false) {
         let x = tx + 2, y = ty - 2
         let a = ghost ? 0.7 : 1.0
         let key = landmarkPicture(s, bearing: bearing)
@@ -1309,7 +1309,7 @@ final class App {
     private func kindColour(_ k: Character) -> UInt32 {
         return k == "N" ? 0xa98660 : Ink.brass
     }
-    private func drawStone(_ s: Stone, ghost: Bool = false) {
+    private func drawStone(_ s: Landmark, ghost: Bool = false) {
         let (tx, ty) = tileXY(s.c, s.r)
         drawStoneAt(s, tx, ty, ghost: ghost, bearing: !ghost && (game?.inBearing(s.cell) ?? false))
     }
@@ -1416,9 +1416,9 @@ final class App {
             }
         }
         // what is being placed, and where
-        var ghost: Stone? = nil
+        var ghost: Landmark? = nil
         var ghostBad = false
-        var floating: Stone? = nil
+        var floating: Landmark? = nil
         var tellTarget: Cell? = nil
         var carried: String = armedFree ?? word
         var moving: Cell? = nil
@@ -1430,13 +1430,13 @@ final class App {
             if let (cell, ok) = dragTarget() {
                 dropAt = cell
                 if modDrag { tellTarget = cell; ghostBad = !ok }
-                else if let k = kind, k != "-" { ghost = Stone(word: carried, c: cell.c, r: cell.r, kind: k); ghostBad = !ok }
+                else if let k = kind, k != "-" { ghost = Landmark(word: carried, c: cell.c, r: cell.r, kind: k); ghostBad = !ok }
                 else { tellTarget = cell; ghostBad = true }
             }
             let k: Character = kind == "-" ? "X" : kind ?? "X"
-            if ghost == nil || ghostBad { floating = Stone(word: carried.isEmpty ? "?" : carried, c: 0, r: 0, kind: k) }
+            if ghost == nil || ghostBad { floating = Landmark(word: carried.isEmpty ? "?" : carried, c: 0, r: 0, kind: k) }
         } else if day, let p = pending, g.isOpen(p.c, p.r), let k = lex.kind(carried), k != "-", !asModifier {
-            ghost = Stone(word: carried, c: p.c, r: p.r, kind: k)
+            ghost = Landmark(word: carried, c: p.c, r: p.r, kind: k)
         }
         if let s = selected, let st = g.stone(s.c, s.r), !dragging { rangeDisc(st.c, st.r, st.reach, gather: st.kind == "N") }
         if let s = ghost, !ghostBad { rangeDisc(s.c, s.r, s.reach, gather: s.kind == "N") }
@@ -1642,9 +1642,9 @@ final class App {
 
     /// The landmark standing nearest a point of the screen, if one stands within 0.85 of a tile of it (measured to a
     /// spot a little above the tile's centre, where the landmark is drawn). Of two equally near, the earlier set down.
-    private func landmarkNear(_ g: Game, _ x: Double, _ y: Double) -> Stone? {
+    private func landmarkNear(_ g: Game, _ x: Double, _ y: Double) -> Landmark? {
         let fx0 = (x - Double(MAP_X0)) / Double(TILE), fy0 = (y - MAP_Y) / Double(TILE)
-        var near: Stone? = nil
+        var near: Landmark? = nil
         var nd = 0.85 * 0.85
         for st in g.stones {
             let d = (Double(st.c) + 0.5 - fx0) * (Double(st.c) + 0.5 - fx0) + (Double(st.r) + 0.4 - fy0) * (Double(st.r) + 0.4 - fy0)
@@ -2027,7 +2027,7 @@ final class App {
     /// Everything worth knowing about one stone or one word, laid out to be read at a glance.
     struct Card {
         var x = 0.0, y = 0.0, w = 272.0, h = 0.0
-        var stone: Stone? = nil
+        var stone: Landmark? = nil
         var title = "", tag = "", tagColour: UInt32 = 0
         var preview = false
         var rows: [(UInt32?, String, [String])] = []
@@ -2045,7 +2045,7 @@ final class App {
     private func cardSpec(_ g: Game) -> Card? {
         if showMenu || showHelp || showDraft || tileDrag != nil || g.phase == .won || g.phase == .lost { return nil }
         var c = Card()
-        var st: Stone? = nil
+        var st: Landmark? = nil
         var w = ""
         var column = COLS            // where the subject is, to put the card on the other side
         if dragging, case .move(let from)? = dragItem { st = g.stone(from.c, from.r) }
@@ -2055,7 +2055,7 @@ final class App {
         if st == nil && (w.count < MIN_WORD || !lex.isWord(w)) { return nil }
         var raw: [(UInt32?, String, String)] = []
         func row(_ col: UInt32?, _ label: String, _ t: String) { raw.append((col, label, label.isEmpty ? t : t.prefix(1).uppercased() + t.dropFirst())) }
-        if st == nil, let k = lex.kind(w), k != "-" { st = Stone(word: w, c: -9, r: -9, kind: k, base: g.power(w)); c.preview = true }
+        if st == nil, let k = lex.kind(w), k != "-" { st = Landmark(word: w, c: -9, r: -9, kind: k, base: g.power(w)); c.preview = true }
         if let s = st {
             c.stone = s; c.title = s.word.uppercased()
             c.tag = "power \(s.power)"
@@ -2073,7 +2073,7 @@ final class App {
             if !c.preview { column = s.c }
         } else {
             c.title = w.uppercased(); c.tag = "modifier"; c.tagColour = Ink.teal
-            let target: Stone? = dragging ? hoverCell.flatMap { g.stone($0.c, $0.r) } : nil
+            let target: Landmark? = dragging ? hoverCell.flatMap { g.stone($0.c, $0.r) } : nil
             if let p = powerOf(w) { row(p.colour, p.short, p.text) }
             else { row(Ink.teal, "Plain", g.tellingEffect(w)) }
             if let t = target {

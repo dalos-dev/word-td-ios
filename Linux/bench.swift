@@ -807,8 +807,8 @@ let benchCases: [BenchCase] = [
         var te = 0, ta = 0, tv = 0, tc = 0, most = 1
         for s in scene { te += s.erasures; ta += s.attackers; tv += s.events; tc += s.cells; most = max(most, s.erasures, s.attackers) }
         print("probe_night_count scene: beats \(scene.count), erasures in play \(te), landmarks able to attack \(ta), events \(tv), field rebuilds \(rebuilds) with \(tc) walkable tiles")
-        let gaps = (0..<most).map { Gap(id: $0, p: Cell(0, 0), hp: 1, atk: 1, every: 1, kind: 0) }
-        let stones = (0..<most).map { Stone(word: "oak", c: $0, r: 0, kind: "W") }
+        let gaps = (0..<most).map { Erasure(id: $0, p: Cell(0, 0), hp: 1, atk: 1, every: 1, kind: 0) }
+        let stones = (0..<most).map { Landmark(word: "oak", c: $0, r: 0, kind: "W") }
         let event = NightEvent.gapGone(cell: Cell(0, 0))
         var field = [Int](repeating: 0, count: COLS * ROWS)
         return { t in

@@ -62,7 +62,7 @@ struct Island {
 }
 
 /// The ASCII code of a character that is a single ASCII letter or sign, and 0 for every other. None of the ten tile
-/// letters equals any other character (Linux/equiv_engine.swift tries every Unicode scalar), so for tiles the code
+/// letters equals any other character (Linux/equiv/equiv_engine.swift tries every Unicode scalar), so for tiles the code
 /// answers what comparing the characters answered.
 func asciiCode(_ ch: Character) -> UInt8 {
     let u = ch.utf8

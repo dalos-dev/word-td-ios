@@ -32,7 +32,7 @@ final class Strand {
     /// ASCII matters to `index(of:)`: only then is a word equal to nothing but itself, however the asked name is spelt.
     /// The order is used twice: ties between words of one score fall in list order, and `index(of:)` searches the list.
     /// Each step below does once what its result needs: one score per word, one distance and one bearing per pixel
-    /// used, one store per table entry. Linux/equiv_strand.swift checks the result against the first, sort-based builder.
+    /// used, one store per table entry. Linux/equiv/equiv_strand.swift checks the result against the first, sort-based builder.
     init(words ws: [String]) {
         let W = Strand.W, H = Strand.H, CX = Strand.CX, CY = Strand.CY
         words = ws
@@ -217,7 +217,7 @@ final class Strand {
 
     func tier(_ i: Int) -> Int { return Int(tiers[i]) }
     /// Where `word` is in the list: a search of the strictly ascending list. The list is ASCII, so the answer is the
-    /// one a dictionary keyed by the words gives for any `word`, accented or not (checked in Linux/equiv_strand.swift).
+    /// one a dictionary keyed by the words gives for any `word`, accented or not (checked in Linux/equiv/equiv_strand.swift).
     func index(of word: String) -> Int? {
         var lo = 0, hi = words.count                              // the first place whose word comes after `word` is in lo...hi
         while lo < hi {

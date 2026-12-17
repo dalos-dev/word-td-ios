@@ -1,7 +1,7 @@
 import Foundation
 
 /// Screens and states the scripted games in harness.swift do not reach, staged through the real screens and written as
-/// frame dumps for Linux/preview.py and tools/ui_lint.py. Usage: `core_test shots <dir> [safe-area inset]`.
+/// frame dumps for tools/preview.py and tools/ui_lint.py. Usage: `core_test shots <dir> [safe-area inset]`.
 /// Each dump also carries the frame's touch targets, so their sizes can be checked.
 final class StateShots {
     let dir: String
