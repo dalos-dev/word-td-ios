@@ -1,3 +1,6 @@
+// `renderIsland`: the whole picture of an island (ground from Ground.swift, then bridges, shells, pines, driftwood and the
+// dithered unwritten edge), plus the small thumbnail and the shared palette `Pal`.
+
 import Foundation
 
 let TILE = 24

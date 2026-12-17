@@ -1,3 +1,6 @@
+// The lexicon: loads the word list, knows each word's kind (noun, verb or adjective, and what sort of noun), and answers
+// which words a rack of letters can spell.
+
 import Foundation
 
 /// Deterministic generator (SplitMix64). Same seed, same island, on every device.

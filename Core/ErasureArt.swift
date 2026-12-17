@@ -1,3 +1,5 @@
+// Sprites for the eight kinds of erasure (the enemies): pale wear on the chart, lit from the north-west like everything else.
+
 import Foundation
 
 /// What comes out of the Margin. Each kind has its own shape, so a glance at a lane says what is in it.

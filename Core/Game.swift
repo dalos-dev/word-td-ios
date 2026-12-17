@@ -1,3 +1,8 @@
+// The rules engine. One `Game` is one island being played: the rack of letters, landmarks, erasures, resources, purchases,
+// the day and night phases, and the beat-by-beat simulation of a night (`nightTick`). No drawing and no platform code.
+// Names kept from earlier builds: `stones` are landmarks, `gaps` are erasures, and the resource keys "salt", "tar", "glass"
+// are what players see as Timber, Ink and Shells (the keys are part of the save format, so they stay).
+
 import Foundation
 
 /// Waves on an island. The reference's own screens show levels of 10 and of 12 waves.
@@ -722,7 +727,9 @@ final class Game {
         }
         return ["word": word, "night": night, "rackSize": rackSize, "rack": String(rack), "res": res, "free": freeStones,
                 "freeSwap": freeSwap, "kills": kills, "bonus": letterBonus, "rng": String(rng.s), "grid": island.g.map { String($0) }, "stones": st,
-                "relics": relics.map { $0.rawValue }, "offer": relicOffer.map { $0.rawValue }, "rerolls": rerolls, "lbuys": letterBuys, "hints": hintsUsed, "rrt": rerollsToday, "perks": Array(perks).sorted(), "bswap": bonusSwapLeft, "endless": endless, "depleted": depleted, "hb": harvestBonus, "rb": rackBuys, "hbuys": harvestBuys]
+                "relics": relics.map { $0.rawValue }, "offer": relicOffer.map { $0.rawValue }, "rerolls": rerolls, "lbuys": letterBuys,
+                    "hints": hintsUsed, "rrt": rerollsToday, "perks": Array(perks).sorted(), "bswap": bonusSwapLeft, "endless": endless,
+                    "depleted": depleted, "hb": harvestBonus, "rb": rackBuys, "hbuys": harvestBuys]
     }
     /// Rebuilds a day from a snapshot. Returns nil if the snapshot does not hold together.
     static func restore(lex: Lexicon, from o: [String: Any]) -> Game? {

@@ -1,3 +1,6 @@
+// Equivalence check for the rules engine: a frozen copy of the engine as it was before optimisation (RefGame and friends),
+// played side by side with the current one through whole games, comparing all state after every action and beat.
+
 import Foundation
 
 // Equivalence check for package D (the rules engine: Core/Game.swift, Core/Island.swift).

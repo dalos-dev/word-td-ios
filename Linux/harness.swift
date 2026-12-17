@@ -1,3 +1,6 @@
+// Plays the real `App` without a phone: scripted games (`ui`), tap-and-drag tours (`tour`), and the fuzz (`fuzz`), dumping
+// every frame's drawing commands and pictures so tools/golden.sh can hash them.
+
 import Foundation
 
 final class FileStore: Storage {
@@ -44,7 +47,9 @@ func uiRun(_ outDir: String, word: String) {
     let app = App(lex: lex, storage: FileStore(savePath))
     app.safeL = 38; app.safeR = 38
     let shots = Shots(outDir)
-    app.build(); shots.snap(app, "logbook-first"); check(app.tapLabel("How to play"), "open help"); shots.snap(app, "help"); app.helpPage = 2; app.build(); shots.snap(app, "help-powers"); app.helpPage = 1; app.build(); shots.snap(app, "help-kinds"); app.helpPage = 3; app.build(); shots.snap(app, "help-combos"); app.helpPage = 4; app.build(); shots.snap(app, "help-erasures"); app.helpPage = 0; app.build()
+    app.build(); shots.snap(app, "logbook-first"); check(app.tapLabel("How to play"), "open help"); shots.snap(app, "help"); app.helpPage = 2; app.build(); shots.snap(app,
+        "help-powers"); app.helpPage = 1; app.build(); shots.snap(app, "help-kinds"); app.helpPage = 3; app.build(); shots.snap(app,
+        "help-combos"); app.helpPage = 4; app.build(); shots.snap(app, "help-erasures"); app.helpPage = 0; app.build()
     check(app.tapLabel("Close"), "close help"); app.build()
     shots.snap(app, "logbook")
     check(app.tapLabel("Choose a word"), "chart"); app.build()
@@ -252,7 +257,9 @@ func fuzz(_ rounds: Int) {
             }
         }
         else if roll < 0.80 { _ = app.tapLabel("Begin night") }
-        else if roll < 0.84 { _ = app.tapLabel(["Hint", "Hint", "Engrave", "Begin anyway", "Continue", "Menu", "Leave island", "Tap again to leave", "Pause", "Resume", "Rally", "Try again", "Vibration", "Start day", "2x speed", "The Strand", "Back", "Sail to"][rng.int(18)]); _ = app.tapLabel("Close") || app.tapLabel("Back to the logbook") || app.tapLabel("Back to the island") || app.tapLabel("Undo") || app.tapLabel("Delete") }
+        else if roll < 0.84 { _ = app.tapLabel(["Hint", "Hint", "Engrave", "Begin anyway", "Continue", "Menu", "Leave island",
+            "Tap again to leave", "Pause", "Resume", "Rally", "Try again", "Vibration", "Start day", "2x speed", "The Strand",
+            "Back", "Sail to"][rng.int(18)]); _ = app.tapLabel("Close") || app.tapLabel("Back to the logbook") || app.tapLabel("Back to the island") || app.tapLabel("Undo") || app.tapLabel("Delete") }
         else if roll < 0.87, let g = app.game, g.phase == .day, let st = g.stones.last {
             // drag an existing stone somewhere
             let sx = Double(MAP_X0 + st.c * TILE) + 12, sy = MAP_Y + Double(st.r * TILE) + 12

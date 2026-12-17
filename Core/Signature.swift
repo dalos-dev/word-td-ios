@@ -1,3 +1,6 @@
+// What words can do: the 27 powers (`Signature`), which power a word has from its meaning, the named combinations of two
+// powers (`Synergy`), curios (`Relic`), and the names and stats of erasure kinds and factions.
+
 import Foundation
 
 /// What a word does because of what it means. Every word's power comes from the word list, where it was worked out

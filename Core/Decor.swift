@@ -1,3 +1,5 @@
+// Backdrops that are painted once and reused: the chart-table desk under the map and the sea chart behind the logbook.
+
 import Foundation
 
 /// Hand-rolled backdrops for the interface: the keeper's desk the letters sit on, and the sea chart behind the logbook.

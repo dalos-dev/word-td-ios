@@ -1,3 +1,5 @@
+// Equivalence check for the lexicon: the first parser and word scans kept as a reference and compared with the current ones.
+
 import Foundation
 
 // Equivalence checks for Core/Words.swift (performance package B). Run:

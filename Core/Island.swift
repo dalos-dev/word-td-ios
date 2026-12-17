@@ -1,3 +1,6 @@
+// Island generation: a word becomes a deterministic grid of tiles (land, sea, river, rock, pines, resources, the blank edge)
+// with the lanes erasures arrive by. Also the `Cell` and `Island` value types.
+
 import Foundation
 
 let COLS = 35

@@ -1,3 +1,5 @@
+// `core_test shots <dir> [inset]`: stages 42 interface states and dumps their frames for tools/preview.py and tools/ui_lint.py.
+
 import Foundation
 
 /// Screens and states the scripted games in harness.swift do not reach, staged through the real screens and written as

@@ -1,3 +1,5 @@
+// Layout lint used by the fuzz: finds drawing commands that overlap when they should not.
+
 import Foundation
 
 /// Looks at a frame's drawing list the way an eye would: text that collides with other text, and text that a later

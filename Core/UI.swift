@@ -1,3 +1,8 @@
+// Every screen. `App` holds the interface state and, each frame, `build()` turns it into a flat list of drawing commands
+// (`Cmd`: rect, stroke, text, image, line) on an 844 x 390 point landscape screen; touches come in through `touch...` methods.
+// The platform layer (iOS/main.swift, or the Linux harness) only draws commands and forwards touches.
+// The layout system (spacing, type sizes, panel and key styles) is at the top: `enum UI`, `enum Metrics`, `enum Ink`.
+
 import Foundation
 
 /// One drawing instruction in the 844 x 390 logical screen. The platform layer only has to draw these.
@@ -55,10 +60,26 @@ enum Ink {
 /// characters from space to tilde (measured from the font files in Resources/Fonts). With these the layout can know how
 /// wide a line will be, so it wraps and cuts text itself and the platform never has to shrink a line to fit its box.
 enum Metrics {
-    static let sans500: [UInt16] = [280, 281, 301, 655, 594, 927, 705, 160, 300, 300, 433, 602, 205, 368, 205, 377, 648, 402, 549, 574, 614, 583, 598, 510, 615, 598, 205, 205, 553, 602, 553, 520, 780, 626, 619, 656, 673, 567, 548, 710, 690, 414, 510, 627, 539, 820, 689, 727, 601, 753, 618, 596, 558, 690, 589, 840, 623, 595, 607, 315, 377, 315, 552, 396, 268, 526, 566, 500, 564, 539, 311, 560, 546, 278, 254, 490, 239, 841, 546, 552, 566, 576, 340, 471, 324, 536, 441, 654, 461, 429, 460, 319, 233, 319, 555]
-    static let sans800: [UInt16] = [320, 283, 410, 783, 619, 977, 702, 222, 366, 366, 434, 618, 243, 374, 243, 442, 652, 448, 586, 605, 626, 612, 632, 543, 625, 561, 243, 243, 573, 618, 573, 614, 754, 690, 639, 673, 686, 580, 544, 719, 679, 458, 560, 659, 537, 842, 700, 764, 626, 781, 654, 619, 617, 663, 656, 883, 699, 687, 621, 333, 442, 333, 589, 430, 314, 553, 596, 520, 596, 566, 367, 597, 572, 315, 259, 567, 314, 886, 572, 573, 596, 601, 372, 534, 379, 570, 526, 723, 533, 518, 516, 370, 234, 370, 533]
-    static let serif500: [UInt16] = [300, 330, 404, 660, 669, 1028, 877, 214, 454, 454, 635, 530, 268, 460, 247, 520, 603, 536, 590, 542, 556, 534, 566, 535, 546, 566, 235, 254, 560, 560, 560, 555, 1072, 872, 762, 816, 836, 769, 735, 880, 902, 436, 606, 886, 735, 1059, 886, 841, 706, 841, 798, 682, 780, 854, 872, 1196, 877, 799, 762, 336, 520, 336, 545, 560, 395, 576, 654, 554, 654, 559, 400, 612, 671, 346, 307, 635, 329, 944, 687, 579, 652, 642, 506, 514, 373, 674, 593, 872, 602, 632, 546, 286, 300, 283, 688]
-    static let serif800: [UInt16] = [300, 378, 524, 660, 708, 1146, 906, 272, 489, 488, 635, 530, 326, 460, 297, 520, 658, 580, 674, 594, 624, 614, 634, 580, 614, 634, 235, 254, 560, 560, 560, 576, 1126, 926, 822, 840, 894, 818, 788, 925, 976, 521, 682, 944, 766, 1160, 934, 888, 770, 888, 903, 722, 800, 910, 926, 1260, 906, 858, 794, 384, 520, 384, 545, 560, 395, 659, 710, 602, 710, 606, 442, 666, 727, 406, 371, 738, 402, 1046, 750, 626, 710, 698, 610, 559, 450, 742, 652, 922, 686, 689, 575, 345, 300, 330, 688]
+    static let sans500: [UInt16] = [280, 281, 301, 655, 594, 927, 705, 160, 300, 300, 433, 602, 205, 368, 205, 377, 648,
+        402, 549, 574, 614, 583, 598, 510, 615, 598, 205, 205, 553, 602, 553, 520, 780, 626, 619, 656, 673, 567, 548, 710,
+        690, 414, 510, 627, 539, 820, 689, 727, 601, 753, 618, 596, 558, 690, 589, 840, 623, 595, 607, 315, 377, 315, 552,
+        396, 268, 526, 566, 500, 564, 539, 311, 560, 546, 278, 254, 490, 239, 841, 546, 552, 566, 576, 340, 471, 324, 536,
+        441, 654, 461, 429, 460, 319, 233, 319, 555]
+    static let sans800: [UInt16] = [320, 283, 410, 783, 619, 977, 702, 222, 366, 366, 434, 618, 243, 374, 243, 442, 652,
+        448, 586, 605, 626, 612, 632, 543, 625, 561, 243, 243, 573, 618, 573, 614, 754, 690, 639, 673, 686, 580, 544, 719,
+        679, 458, 560, 659, 537, 842, 700, 764, 626, 781, 654, 619, 617, 663, 656, 883, 699, 687, 621, 333, 442, 333, 589,
+        430, 314, 553, 596, 520, 596, 566, 367, 597, 572, 315, 259, 567, 314, 886, 572, 573, 596, 601, 372, 534, 379, 570,
+        526, 723, 533, 518, 516, 370, 234, 370, 533]
+    static let serif500: [UInt16] = [300, 330, 404, 660, 669, 1028, 877, 214, 454, 454, 635, 530, 268, 460, 247, 520, 603,
+        536, 590, 542, 556, 534, 566, 535, 546, 566, 235, 254, 560, 560, 560, 555, 1072, 872, 762, 816, 836, 769, 735, 880,
+        902, 436, 606, 886, 735, 1059, 886, 841, 706, 841, 798, 682, 780, 854, 872, 1196, 877, 799, 762, 336, 520, 336, 545,
+        560, 395, 576, 654, 554, 654, 559, 400, 612, 671, 346, 307, 635, 329, 944, 687, 579, 652, 642, 506, 514, 373, 674,
+        593, 872, 602, 632, 546, 286, 300, 283, 688]
+    static let serif800: [UInt16] = [300, 378, 524, 660, 708, 1146, 906, 272, 489, 488, 635, 530, 326, 460, 297, 520, 658,
+        580, 674, 594, 624, 614, 634, 580, 614, 634, 235, 254, 560, 560, 560, 576, 1126, 926, 822, 840, 894, 818, 788, 925,
+        976, 521, 682, 944, 766, 1160, 934, 888, 770, 888, 903, 722, 800, 910, 926, 1260, 906, 858, 794, 384, 520, 384, 545,
+        560, 395, 659, 710, 602, 710, 606, 442, 666, 727, 406, 371, 738, 402, 1046, 750, 626, 710, 698, 610, 559, 450, 742,
+        652, 922, 686, 689, 575, 345, 300, 330, 688]
     static let other: [Character: [UInt16]] = ["·": [235, 301, 214, 287], "×": [528, 539, 508, 534], "−": [602, 594, 612, 612], "…": [696, 803, 650, 864], "—": [800, 842, 1062, 1062], "’": [235, 277, 255, 322]]
     /// The width of `s` set at `size` points.
     static func width(_ s: String, _ size: Double, bold: Bool = false, serif: Bool = false) -> Double {
@@ -74,7 +95,22 @@ enum Metrics {
     }
 }
 
-let shoreWords = ["tide", "sea", "tar", "net", "oar", "salt", "sand", "reef", "eel", "tern", "seal", "rain", "star", "dune", "isle", "moon", "ant", "ear", "tin", "nest", "stone", "tree", "road", "door", "rose", "toad", "hand", "anchor", "lantern", "harbor", "gull", "kelp", "wreck", "storm", "beacon", "shell", "rope", "mast", "hull", "crab", "cove", "wave", "fog", "boat", "sail", "ship", "coast", "shore", "cloud", "bird", "fish", "compass", "driftwood", "cormorant", "lighthouse", "shingle", "whale", "squall", "jetty", "quay", "buoy", "wharf", "skiff", "kayak", "pebble", "barnacle", "foghorn", "mackerel", "shipwreck", "jellyfish", "puffin", "walrus", "zephyr", "quartz", "flotsam", "bulwark", "keeper", "sailor", "pilot", "bell", "candle", "window", "garden", "hammer", "bridge", "river", "forest", "winter", "silver", "copper", "thunder", "shadow", "whisper", "journey", "kitchen", "blanket", "chimney", "hawk", "fox", "wolf", "moth", "wax", "jar", "key", "box", "lamp", "torch", "clock", "ladder", "basket", "bottle", "bucket", "button", "cabin", "castle", "cellar", "chapel", "cliff", "cradle", "dagger", "feather", "fiddle", "flame", "flour", "ghost", "glove", "harp", "helmet", "hinge", "honey", "island", "ivory", "jacket", "kettle", "knife", "lemon", "letter", "mirror", "needle", "orchard", "oyster", "paddle", "pepper", "pillow", "pocket", "rabbit", "ribbon", "saddle", "shovel", "sparrow", "spider", "thimble", "thistle", "tunnel", "velvet", "violin", "wagon", "walnut", "whistle", "willow", "wizard", "anvil", "badger", "beetle", "bramble", "cobweb", "cricket", "falcon", "heron", "juniper", "lichen", "magpie", "marsh", "nettle", "otter", "pigeon", "plover", "quill", "raven", "sedge", "thrush", "weasel", "harpoon", "lobster", "mussel", "osprey", "pelican", "sextant", "trawler", "urchin", "vessel", "whelk", "zenith", "jackdaw", "kingfisher", "quicksand", "breakwater"]
+let shoreWords = ["tide", "sea", "tar", "net", "oar", "salt", "sand", "reef", "eel", "tern", "seal", "rain", "star", "dune",
+    "isle", "moon", "ant", "ear", "tin", "nest", "stone", "tree", "road", "door", "rose", "toad", "hand", "anchor", "lantern",
+    "harbor", "gull", "kelp", "wreck", "storm", "beacon", "shell", "rope", "mast", "hull", "crab", "cove", "wave", "fog",
+    "boat", "sail", "ship", "coast", "shore", "cloud", "bird", "fish", "compass", "driftwood", "cormorant", "lighthouse",
+    "shingle", "whale", "squall", "jetty", "quay", "buoy", "wharf", "skiff", "kayak", "pebble", "barnacle", "foghorn", "mackerel",
+    "shipwreck", "jellyfish", "puffin", "walrus", "zephyr", "quartz", "flotsam", "bulwark", "keeper", "sailor", "pilot",
+    "bell", "candle", "window", "garden", "hammer", "bridge", "river", "forest", "winter", "silver", "copper", "thunder",
+    "shadow", "whisper", "journey", "kitchen", "blanket", "chimney", "hawk", "fox", "wolf", "moth", "wax", "jar", "key",
+    "box", "lamp", "torch", "clock", "ladder", "basket", "bottle", "bucket", "button", "cabin", "castle", "cellar", "chapel",
+    "cliff", "cradle", "dagger", "feather", "fiddle", "flame", "flour", "ghost", "glove", "harp", "helmet", "hinge", "honey",
+    "island", "ivory", "jacket", "kettle", "knife", "lemon", "letter", "mirror", "needle", "orchard", "oyster", "paddle",
+    "pepper", "pillow", "pocket", "rabbit", "ribbon", "saddle", "shovel", "sparrow", "spider", "thimble", "thistle", "tunnel",
+    "velvet", "violin", "wagon", "walnut", "whistle", "willow", "wizard", "anvil", "badger", "beetle", "bramble", "cobweb",
+    "cricket", "falcon", "heron", "juniper", "lichen", "magpie", "marsh", "nettle", "otter", "pigeon", "plover", "quill",
+    "raven", "sedge", "thrush", "weasel", "harpoon", "lobster", "mussel", "osprey", "pelican", "sextant", "trawler", "urchin",
+    "vessel", "whelk", "zenith", "jackdaw", "kingfisher", "quicksand", "breakwater"]
 
 final class App {
     let lex: Lexicon
@@ -343,7 +379,9 @@ final class App {
         speed = sp == 2 || sp == 4 ? sp : 1
     }
     private func save() {
-        var o: [String: Any] = ["unlocked": unlocked, "loadout": loadout, "offerSeed": offerSeed, "seenHelp": seenHelp, "haptics": haptics, "sound": soundOn, "coached": coached, "speed": speed, "combos": Array(foundCombos).sorted(), "charts": charts, "tally": tally, "talents": Array(talents).sorted(), "quests": Array(questsDone).sorted()]
+        var o: [String: Any] = ["unlocked": unlocked, "loadout": loadout, "offerSeed": offerSeed, "seenHelp": seenHelp, "haptics": haptics,
+            "sound": soundOn, "coached": coached, "speed": speed, "combos": Array(foundCombos).sorted(), "charts": charts,
+            "tally": tally, "talents": Array(talents).sorted(), "quests": Array(questsDone).sorted()]
         if let r = runSnap { o["run"] = r }
         if let d = try? JSONSerialization.data(withJSONObject: o) { storage.write(d) }
     }
@@ -1403,7 +1441,9 @@ final class App {
                 var px = px0, py = py0, found = false
                 var busy = reserved(g, card) + placedPills
                 for st in g.stones { let (sx, sy) = tileXY(st.c, st.r); busy.append((sx, sy - 8, 24, 34)) }      // never on a stone
-                search: for (dx, dy) in [(0.0, 0.0), (0, 20), (0, -20), (66, 0), (-66, 0), (0, 40), (0, -40), (66, 20), (-66, -20), (66, -20), (-66, 20), (132, 0), (-132, 0), (0, 60), (0, -60), (198, 0), (-198, 0), (132, 40), (-132, 40), (0, 80), (0, -80), (264, 0), (-264, 0), (198, 60), (-198, 60)] {
+                search: for (dx, dy) in [(0.0, 0.0), (0, 20), (0, -20), (66, 0), (-66, 0), (0, 40), (0, -40), (66, 20), (-66,
+                    -20), (66, -20), (-66, 20), (132, 0), (-132, 0), (0, 60), (0, -60), (198, 0), (-198, 0), (132, 40), (-132,
+                    40), (0, 80), (0, -80), (264, 0), (-264, 0), (198, 60), (-198, 60)] {
                     let cx = min(SCREEN_W - safeR - 66, max(safeL + 2, px0 + dx)), cy = min(MAP_Y + Double(MAP_H) - 20, max(MAP_Y + 2, py0 + dy))
                     for b in busy where cx < b.0 + b.2 + 2 && cx + 64 > b.0 - 2 && cy < b.1 + b.3 + 2 && cy + 18 > b.1 - 2 { continue search }
                     px = cx; py = cy; found = true

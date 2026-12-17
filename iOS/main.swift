@@ -1,3 +1,6 @@
+// The phone layer, and the only UIKit code: one view that draws the game's command list with Core Graphics and Core Text,
+// forwards touches and the pinch gesture, plays haptics, and reads and writes the save file.
+
 import UIKit
 import CoreText
 import AVFoundation

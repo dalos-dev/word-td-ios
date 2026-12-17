@@ -1,3 +1,6 @@
+// `core_test bench <case>`: one named benchmark case per user-visible cost, run under callgrind by tools/bench.sh.
+// Also the `probe_*` cases: minimal programs that do only counted work, whose figures are measurements, not bounds.
+
 import Foundation
 
 // Performance benchmark: one named case per user-visible cost, each through the real code path.
@@ -564,7 +567,10 @@ let benchCases: [BenchCase] = [
                             }
                             else if roll < 0.88 { _ = app.tapLabel("Begin night") }
                             else if roll < 0.95 {
-                                let labels = ["Hint", "Hint", "Engrave", "Begin anyway", "Continue", "Menu", "Leave island", "Tap again to leave", "Pause", "Resume", "Rally", "Try again", "Vibration", "Start day", "2x speed", "Back", "Sail to", "Shuffle", "Swap", "Close", "Send night", "How to play", "Choose a word", "island "]
+                                let labels = ["Hint", "Hint", "Engrave", "Begin anyway", "Continue", "Menu", "Leave island",
+                                    "Tap again to leave", "Pause", "Resume", "Rally", "Try again", "Vibration", "Start day",
+                                    "2x speed", "Back", "Sail to", "Shuffle", "Swap", "Close", "Send night", "How to play",
+                                    "Choose a word", "island "]
                                 _ = app.tapLabel(labels[rng.int(labels.count)])
                             }
                             else { app.update(rng.unit() * 0.3) }

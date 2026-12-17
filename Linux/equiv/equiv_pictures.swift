@@ -1,3 +1,6 @@
+// Equivalence check for the painters: frozen copies of the painters as they were before optimisation, compared byte for
+// byte with the current ones over many islands.
+
 import Foundation
 
 // Equivalence check for package A (pictures): `build/core_test equiv_pictures [...]`.

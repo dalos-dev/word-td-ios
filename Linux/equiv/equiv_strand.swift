@@ -1,3 +1,5 @@
+// Equivalence check for the Archipelago chart: the first, sort-based builder kept as a reference and compared with the current one.
+
 import Foundation
 
 // Equivalence check for Core/Strand.swift (performance package C).

@@ -1,3 +1,5 @@
+// Entry point of the host-side test binary `core_test`: dispatches the command named on the command line.
+
 import Foundation
 let args = CommandLine.arguments
 if args.contains("test") { runTests() }

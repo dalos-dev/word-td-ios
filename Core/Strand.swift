@@ -1,3 +1,6 @@
+// The Archipelago chart: every noun in the word list as one speck around a central island, placed by letter and difficulty,
+// with pan and zoom views. ("Strand" is the earlier name for the Archipelago.)
+
 import Foundation
 
 /// The Archipelago (the class keeps its first name): every stone word in the game is one islet around the home island.

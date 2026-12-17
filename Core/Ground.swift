@@ -1,3 +1,6 @@
+// The ground of an island, painted pixel by pixel from distance fields: sea depth, shore, sand, turf, river, rock and ink
+// masses, then one light from the north-west with its cast shadows. Used by `renderIsland` in MapArt.swift.
+
 import Foundation
 
 /// Hash noise in 0..<1, steady for a given pixel.

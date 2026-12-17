@@ -1,3 +1,6 @@
+// The landmark sprite: an ivory letter-stone with the word's first letter carved in, tinted by its powers, with one seal per
+// power set into its front face. ("Stone" is the earlier name for a landmark.)
+
 import Foundation
 
 /// A stone's picture is built, not chosen. Its kind gives the silhouette; every power it has, its own or lent by a

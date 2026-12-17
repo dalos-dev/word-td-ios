@@ -1,3 +1,6 @@
+// A pixel buffer (RGBA bytes) and the few drawing operations every painter uses: set, get, rect, mult (shade), line, polygon.
+// Nothing here knows about the game.
+
 import Foundation
 
 struct RGB: Equatable {

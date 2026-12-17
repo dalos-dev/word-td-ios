@@ -1,3 +1,5 @@
+// `core_test analyze`: statistics over every word's island (tiers, lanes, resources), used when tuning generation.
+
 import Foundation
 
 /// Instrumented bot games: numbers for the critique, not a balance verdict.
@@ -38,8 +40,12 @@ func analyze() {
     } }
     print("GAMES (tiers I-V, 20 each):", games)
     print(String(format: "  stones placed per game %.1f, per day %.2f, average word length %.2f", Double(stonesPlaced) / Double(games), Double(stonesPlaced) / Double(nightsPlayed), Double(wordLen) / Double(stonesPlaced)))
-    print(String(format: "  beats per night %.0f = %.0f s at 1x, %.0f s at 4x; a five-night island %.1f min of watching at 1x", Double(beats) / Double(nightsPlayed), Double(beats) / Double(nightsPlayed) * 0.34, Double(beats) / Double(nightsPlayed) * 0.34 / 4, Double(beats) / Double(nightsPlayed) * 0.34 * 5 / 60))
-    print("  games in which any line formed:", gamesWithLine, "lines seen:", linesFormed, "| games with a Material stone:", harvesterGames, "| resources gathered per game", String(format: "%.1f", Double(gathered) / Double(games)), "left unspent", String(format: "%.1f", Double(endRes) / Double(games)))
+    print(String(format: "  beats per night %.0f = %.0f s at 1x, %.0f s at 4x; a five-night island %.1f min of watching at 1x",
+        Double(beats) / Double(nightsPlayed), Double(beats) / Double(nightsPlayed) * 0.34, Double(beats) / Double(nightsPlayed) * 0.34 / 4,
+        Double(beats) / Double(nightsPlayed) * 0.34 * 5 / 60))
+    print("  games in which any line formed:", gamesWithLine, "lines seen:", linesFormed, "| games with a Material stone:",
+        harvesterGames, "| resources gathered per game", String(format: "%.1f", Double(gathered) / Double(games)), "left unspent",
+        String(format: "%.1f", Double(endRes) / Double(games)))
     print("KINDS: share of stones, average power, damage per stone-night, share lost")
     for k in "BHWNSKTRDX" {
         let n = kindCount[k] ?? 0
@@ -60,7 +66,8 @@ func analyze() {
         let pl = Double(wordPower(best)), pt = Double(wordPower(a) + (b.map { wordPower($0) } ?? 0))
         samples += 1; sumLong += pl; sumTwo += pt; if pl > pt { longBetter += 1 }
     }
-    print(String(format: "LONG WORD vs TWO SHORT (racks with a 6+ letter word, n=%d): one long word averages power %.1f, two short words together %.1f; the long word has more total power in %d%% of racks", samples, sumLong / Double(samples), sumTwo / Double(samples), 100 * longBetter / max(1, samples)))
+    print(String(format: "LONG WORD vs TWO SHORT (racks with a 6+ letter word, n=%d): one long word averages power %.1f, two short words together %.1f; the long word has more total power in %d%% of racks",
+        samples, sumLong / Double(samples), sumTwo / Double(samples), 100 * longBetter / max(1, samples)))
     // 3. what a line is worth
     var lineP = 0, lineN = 0
     for w in lex.stoneWords where w.count == 3 { lineP += wordPower(w); lineN += 1 }
@@ -68,7 +75,9 @@ func analyze() {
     // 4. modifiers
     var modWords = 0, allWords = 0, modGain = 0.0, modN = 0
     for (w, e) in lex.entries { allWords += 1; if e.0 == "-" { modWords += 1; if e.1 & 1 != 0 && w.count <= 6 { modGain += Double(max(2, ceilDiv(wordPower(w), 2))); modN += 1 } } }
-    print(String(format: "MODIFIERS: %d of %d words (%.0f%%) are modifiers; a verb of 6 letters or fewer adds %.1f attack on average, against %.1f attack for an average stone", modWords, allWords, 100 * Double(modWords) / Double(allWords), modGain / Double(modN), 1 + (Double(kindPower.values.reduce(0, +)) / Double(stonesPlaced)) * 0.5 * 0.8))
+    print(String(format: "MODIFIERS: %d of %d words (%.0f%%) are modifiers; a verb of 6 letters or fewer adds %.1f attack on average, against %.1f attack for an average stone",
+        modWords, allWords, 100 * Double(modWords) / Double(allWords), modGain / Double(modN), 1 + (Double(kindPower.values.reduce(0,
+        +)) / Double(stonesPlaced)) * 0.5 * 0.8))
     // 5. how much of an island one stone covers
     var cover = 0.0, coverN = 0
     for t in [2, 4, 6] { for w in byTier[t].prefix(10) {

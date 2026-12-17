@@ -4,8 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	<key>CFBundleDisplayName</key><string>Archipelingo</string>
-	<key>CFBundleName</key><string>UnsaidShore</string>
-	<key>CFBundleExecutable</key><string>UnsaidShore</string>
+	<key>CFBundleName</key><string>Archipelingo</string>
+	<key>CFBundleExecutable</key><string>Archipelingo</string>
 	<key>CFBundleIdentifier</key><string>us.dalostech.unsaidshore</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
