@@ -1,3 +1,6 @@
+// Check for the endless-night fix: the engine as it was (the frozen reference in equiv_engine.swift, which has the defect)
+// against the current one over whole games, plus random nights on the current engine to bound how long a night can run.
+
 import Foundation
 
 // The check for the endless-night fix (Core/Game.swift, `beat`): `build/core_test equiv_night`.

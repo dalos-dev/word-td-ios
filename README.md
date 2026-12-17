@@ -63,7 +63,5 @@ file with comments and white space removed.
 
 ## Known defects
 
-- A night can fail to end in rare games (5 of 2,000 bot games). Cause not established. Unfinished work is on branch
-  `parked/endless-night-wip`.
 - Dragging a tile with a non-finite x position crashes; not known to be reachable by touch.
 - Nothing in this repository has been run on a phone from this workspace: the phone layer is only compiled here.

@@ -168,3 +168,11 @@ Read this before starting any package. Add to it when you learn something anothe
 - `tools/wrap_long_literals.py` wraps long literal lines after commas outside strings; it skips lines with string interpolation.
 - Branches kept: `parked/endless-night-wip` (unfinished, unverified), `parked/harness-long-line-reflow` (proved identical, not landed; predates the renames).
 - Package Q1 (engine cleanup) left no notes of its own: its thread was cut off. Its two finished commits landed in 1a4b880.
+
+## The endless night: cause, fix, proof (closed 2026-12-17)
+- CAUSE (two cases in `Game.beat`, each leaving an erasure with no action for ever): (1) an erasure standing ON a landmark's own tile in the top row with no landmark beside it: its step off the tile leads off the map, so it neither moved nor struck; (2) an erasure with no route whose straight step is onto a tile that is none of the ten tile letters.
+- FIX: in case (1) it strikes the landmark under it; in case (2) the tile is unmade like rock or trees. No timeout was added.
+- PROOF (`build/core_test equiv_night`, NIGHT_RANDOM=20000): of 2,000 bot games 1,988 are the same in every beat as the old engine (247,312 actions, 1,066,929 beats compared); 12 differ and in all 12 the old engine held a frozen erasure at or before the first difference (not explained: 0). In those 12 the old night was still running at beat 50,000 in 5 and ended in 7. Fixed engine: longest night 519 beats in those games; 20,000 further random nights, longest 747 beats, none past the stated bound of 1,200 and none unended. Control: 5 old-engine nights seen never to end.
+- The bound of 1,200 beats is the check's threshold, an observation margin, not a proved maximum.
+- Identity check: only the `analyze` line changed (4 of its 100 bot games reach the frozen state: circa, tendon, behest, wreath); re-recorded. `build/core_test tour /tmp/x salt`, which used to hang in endless night 13, now ends.
+- `equiv_engine` now sets a game aside at the beat where the old engine freezes (counted as `setAside`), since the engines are meant to differ from there.
